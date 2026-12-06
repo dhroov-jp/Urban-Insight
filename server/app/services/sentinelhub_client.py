@@ -90,7 +90,7 @@ async def get_access_token(client: httpx.AsyncClient) -> str:
         headers={"Content-Type": "application/x-www-form-urlencoded"},
     )
     if resp.status_code != 200:
-        raise SentinelHubAuthError(f"OAuth token request failed ({resp.status_code}): {resp.text[:300]}")
+        raise SentinelHubAuthError(f"OAuth token request failed ({resp.status_code}).")
 
     data = resp.json()
     _token_cache.access_token = data["access_token"]
@@ -127,7 +127,7 @@ async def find_best_scene(
     }
     resp = await client.post(settings.SH_CATALOG_URL, json=body, headers=headers)
     if resp.status_code != 200:
-        raise SentinelHubError(f"Catalog search failed ({resp.status_code}): {resp.text[:300]}")
+        raise SentinelHubError(f"Catalog search failed ({resp.status_code}).")
 
     features = resp.json().get("features", [])
     if not features:
@@ -175,7 +175,7 @@ async def fetch_ndbi_ndvi_tiff(
     }
     resp = await client.post(settings.SH_PROCESS_URL, json=body, headers=headers)
     if resp.status_code != 200:
-        raise SentinelHubError(f"Processing API (NDBI/NDVI) failed ({resp.status_code}): {resp.text[:300]}")
+        raise SentinelHubError(f"Processing API (NDBI/NDVI) failed ({resp.status_code}).")
     return resp.content
 
 
@@ -211,5 +211,5 @@ async def fetch_true_color_png(
     }
     resp = await client.post(settings.SH_PROCESS_URL, json=body, headers=headers)
     if resp.status_code != 200:
-        raise SentinelHubError(f"Processing API (thumbnail) failed ({resp.status_code}): {resp.text[:300]}")
+        raise SentinelHubError(f"Processing API (thumbnail) failed ({resp.status_code}).")
     return resp.content

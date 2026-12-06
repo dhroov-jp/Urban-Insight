@@ -35,6 +35,7 @@ export function MapSearchMarker({ location, onSelect }: MapSearchMarkerProps) {
   return (
     <Marker
       position={[location.latitude, location.longitude]}
+      title={`Search result: ${location.displayName}`}
       icon={searchMarkerIcon}
       eventHandlers={{
         click: (event) => {

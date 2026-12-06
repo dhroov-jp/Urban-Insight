@@ -1,12 +1,17 @@
+import { requestJson } from './apiClient';
+
 export type LightingClassification = 'Normally lit' | 'Dimmer than usual' | 'Chronically under-lit' | 'Not evaluated - natural area';
 
 export interface LightingCheckResponse {
-  status: 'ok' | 'no_data';
+  status: 'ok' | 'demo' | 'no_data';
   classification: LightingClassification;
   date_used?: string;
   radiance_value?: number;
   baseline_average?: number;
   is_baseline_seeded?: boolean;
+  is_mock: boolean;
+  source: string;
+  fetched_at?: string;
   history?: Array<{
     date: string;
     radiance: number;
@@ -22,25 +27,18 @@ export class LightingApiError extends Error {
   }
 }
 
-export async function checkLightingAdequacy(lat: number, lng: number): Promise<LightingCheckResponse> {
-  const url = `http://localhost:8000/api/lighting/check?lat=${lat}&lng=${lng}`;
-  const response = await fetch(url, {
-    method: 'GET',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  });
-
-  if (!response.ok) {
-    let msg = 'Failed to check lighting activity.';
-    try {
-      const errData = await response.json();
-      if (errData.detail) msg = errData.detail;
-    } catch (e) {
-      // ignore JSON parse error
-    }
-    throw new LightingApiError(msg);
+export async function checkLightingAdequacy(
+  lat: number,
+  lng: number,
+  signal?: AbortSignal,
+): Promise<LightingCheckResponse> {
+  try {
+    return await requestJson(
+      `/api/lighting/check?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
+      { signal },
+    );
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    throw new LightingApiError(error instanceof Error ? error.message : 'Failed to check lighting activity.');
   }
-
-  return response.json();
 }

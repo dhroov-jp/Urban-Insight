@@ -29,10 +29,11 @@ export default function DrawAOILayer({ active, onAOIChange }: DrawAOILayerProps)
       draw: {
         polygon: {
           allowIntersection: false,
-          showArea: true,
+          showArea: false,
           shapeOptions: { color: '#10b981', weight: 2, fillOpacity: 0.1 },
         },
         rectangle: {
+          showArea: false,
           shapeOptions: { color: '#10b981', weight: 2, fillOpacity: 0.1 },
         },
         // Not relevant to an AOI-selection workflow:
@@ -101,7 +102,12 @@ export default function DrawAOILayer({ active, onAOIChange }: DrawAOILayerProps)
       }
     } else {
       map.removeControl(drawControlRef.current);
+      drawnItemsRef.current?.clearLayers();
+      onAOIChange(null);
     }
+    // The callback is intentionally omitted: it is an inline parent callback,
+    // while this effect only tracks the map control's active state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, map]);
 
   return null;

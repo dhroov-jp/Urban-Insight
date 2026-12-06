@@ -47,18 +47,18 @@ export function ConstructionControlPanel({
   error,
 }: ConstructionControlPanelProps) {
   return (
-    <Panel className="flex flex-col space-y-6 border-white/5">
-      <PanelHeader icon={HardHat} title="Construction Monitor" status="Sentinel-2" statusTone="emerald" />
+    <Panel className="flex flex-col space-y-4 border-white/5 max-h-full overflow-y-auto scrollbar-thin">
+      <PanelHeader icon={HardHat} title="Construction" status="Sentinel-2" statusTone="emerald" />
 
-      <div className="glass glass-hover rounded-2xl p-4 border-dashed border-emerald-500/30 flex items-start space-x-3">
+      <div className="glass glass-hover rounded-2xl p-3.5 border-dashed border-emerald-500/30 flex items-start space-x-3">
         <MousePointerSquareDashed className="w-4 h-4 text-emerald-400 mt-0.5 flex-shrink-0" />
-        <p className="text-[10px] text-white/50 leading-relaxed">
+        <p className="text-[10px] text-white/55 leading-relaxed">
           Use the draw tools in the bottom-right of the map to outline an area of interest
           (polygon or rectangle), then run a check below.
         </p>
       </div>
 
-      <div className="flex items-center justify-between glass rounded-2xl px-4 py-3 border-white/5">
+      <div className="flex items-center justify-between glass rounded-2xl px-4 py-2.5 border-white/5">
         <span className="text-[9px] font-black uppercase tracking-widest text-white/40">AOI Status</span>
         <span
           className={cn(
@@ -70,13 +70,13 @@ export function ConstructionControlPanel({
         </span>
       </div>
 
-      <div className="space-y-4">
+      <div className="space-y-3">
         <div className="flex items-center space-x-2">
           <CalendarClock className="w-3.5 h-3.5 text-white/30" />
           <h3 className="text-[9px] font-black uppercase tracking-[0.2em] text-white/40">Scene Search</h3>
         </div>
 
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           <label className="block">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[9px] font-bold text-white/40 uppercase tracking-wider">
@@ -156,8 +156,8 @@ export function ConstructionControlPanel({
             </>
           ) : (
             <>
-              <Layers3 className="w-4 h-4" />
-              <span>Check Construction Activity</span>
+              <Layers3 className="w-4 h-4 shrink-0" />
+              <span className="whitespace-nowrap">Check Activity</span>
             </>
           )}
         </button>

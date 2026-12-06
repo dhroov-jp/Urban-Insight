@@ -6,9 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+deploy.env
 server/.venv/
 server/__pycache__/
 server/**/__pycache__/
 server/data/cache.db*
 server/data/thumbnails/*.png
 !server/data/thumbnails/.gitkeep
+server/data/urbanpulse_media/
+server/data/blackmarble/

@@ -6,9 +6,9 @@
 Functions ready for real data fetching:
 - `fetchAQI()` — WAQI real air quality
 - `fetchTrafficFlowTomTom()` — Real congestion %  
-- `generateAIInsight()` — Claude API analysis
-- `generateExecutiveReport()` — City-wide summary
 - `POPULATION_DENSITY_REFERENCE` — Mumbai benchmarks
+
+Provider credentials stay on the backend. AI insight generation is not currently a backend feature.
 
 **Why**: Separates API concerns from UI, reusable, testable
 
@@ -74,7 +74,6 @@ const URBAN_LAYERS: LayerConfig[] = [
 
 #### A. New Imports
 ```typescript
-import { generateAIInsight, generateExecutiveReport } from './lib/api';
 import { AlertTriangle, Download, Clock, TrendingUp } from 'lucide-react';
 ```
 
@@ -314,30 +313,17 @@ src/
 
 ## Next Steps for Live Demo
 
-### Step 1: Get API Keys (Free)
+### Step 1: Get Backend Provider API Keys
 - WAQI: https://waqi.info/
 - TomTom: https://developer.tomtom.com/ 
-- Anthropic: https://console.anthropic.com/
 
-### Step 2: Create `.env` File
+### Step 2: Configure Backend Provider Keys
 ```env
-VITE_WAQI_API_KEY=your_key
-VITE_TOMTOM_API_KEY=your_key
-VITE_ANTHROPIC_API_KEY=your_key
+WAQI_API_KEY=your_key
+TOMTOM_API_KEY=your_key
 ```
 
-### Step 3: Enable Real API Calls
-In `src/App.tsx`, replace demo insights with real API calls:
-```typescript
-const insight = await generateAIInsight(
-  activeLayerId, 
-  topSpots, 
-  import.meta.env.VITE_ANTHROPIC_API_KEY
-);
-```
-
-### Step 4: Enable Auto-Refresh
-Add 60-second refresh interval in useEffect.
+Store these values only in `server/.env`. Use `VITE_API_BASE_URL` solely for the backend URL; never put provider credentials in `VITE_` variables. AI insight endpoints are not currently implemented.
 
 ---
 
@@ -354,4 +340,3 @@ Add 60-second refresh interval in useEffect.
 **Status**: ✅ **Ready for Demo** (no API keys needed)
 
 Run `npm run dev` and navigate to Regional view to see all 7 features live.
-

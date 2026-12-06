@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 from datetime import date, timedelta
 
-import httpx
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from .. import db
 from ..config import settings
@@ -14,8 +14,11 @@ from ..services import sentinelhub_client as sh
 from ..services.aoi import AOITooLargeError, bbox_of, hash_aoi, to_shapely, validate_aoi_size
 from ..services.ndbi import compute_change
 from ..services.thumbnails import save_thumbnail
+from ..security import enforce_rate_limit
+from ..services.http_client import get_http_client
 
 router = APIRouter(prefix="/api/construction", tags=["construction"])
+logger = logging.getLogger(__name__)
 
 
 def _output_dimensions(bbox: list[float]) -> tuple[int, int]:
@@ -37,7 +40,13 @@ def _cache_key(aoi_hash: str, before_date: str, after_date: str, threshold: floa
 
 
 @router.post("/check", response_model=ConstructionCheckResponse)
-async def check_construction_activity(req: ConstructionCheckRequest) -> ConstructionCheckResponse:
+async def check_construction_activity(req: ConstructionCheckRequest, request: Request) -> ConstructionCheckResponse:
+    enforce_rate_limit(
+        request,
+        "construction",
+        settings.RATE_LIMIT_CONSTRUCTION_PER_MINUTE,
+        60,
+    )
     geom = to_shapely(req.aoi)
     try:
         validate_aoi_size(geom)
@@ -55,7 +64,7 @@ async def check_construction_activity(req: ConstructionCheckRequest) -> Construc
 
     today = date.today()
 
-    async with httpx.AsyncClient(timeout=60.0) as client:
+    async with get_http_client(timeout=60.0) as client:
         try:
             after_scene = await sh.find_best_scene(
                 client,
@@ -65,9 +74,11 @@ async def check_construction_activity(req: ConstructionCheckRequest) -> Construc
                 max_cloud_cover=max_cloud_cover,
             )
         except sh.SentinelHubAuthError as e:
-            raise HTTPException(status_code=401, detail=str(e))
+            logger.warning("Construction imagery authentication failed error_type=%s", type(e).__name__)
+            raise HTTPException(status_code=503, detail="Construction imagery provider credentials are unavailable.") from e
         except sh.SentinelHubError as e:
-            raise HTTPException(status_code=502, detail=f"Sentinel Hub Catalog error: {e}")
+            logger.warning("Construction catalog request failed error_type=%s", type(e).__name__)
+            raise HTTPException(status_code=502, detail="Construction imagery provider is temporarily unavailable.") from e
 
         if not after_scene:
             return ConstructionCheckResponse(
@@ -92,7 +103,8 @@ async def check_construction_activity(req: ConstructionCheckRequest) -> Construc
                 max_cloud_cover=max_cloud_cover,
             )
         except sh.SentinelHubError as e:
-            raise HTTPException(status_code=502, detail=f"Sentinel Hub Catalog error: {e}")
+            logger.warning("Construction baseline catalog request failed error_type=%s", type(e).__name__)
+            raise HTTPException(status_code=502, detail="Construction imagery provider is temporarily unavailable.") from e
 
         if not before_scene:
             return ConstructionCheckResponse(
@@ -120,12 +132,13 @@ async def check_construction_activity(req: ConstructionCheckRequest) -> Construc
             before_tiff, after_tiff = await _fetch_pair(client, bbox, before_scene["date"], after_scene["date"], width, height)
             before_png, after_png = await _fetch_thumbnail_pair(client, bbox, before_scene["date"], after_scene["date"])
         except sh.SentinelHubError as e:
-            raise HTTPException(status_code=502, detail=f"Sentinel Hub Processing API error: {e}")
+            logger.warning("Construction imagery processing failed error_type=%s", type(e).__name__)
+            raise HTTPException(status_code=502, detail="Construction imagery provider is temporarily unavailable.") from e
 
     try:
         analysis = compute_change(before_tiff, after_tiff, ndbi_change_threshold=threshold)
     except RuntimeError as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Construction analysis could not be completed.") from e
 
     before_thumb_url = save_thumbnail(aoi_hash, "before", before_scene["date"], before_png)
     after_thumb_url = save_thumbnail(aoi_hash, "after", after_scene["date"], after_png)

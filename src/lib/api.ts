@@ -1,4 +1,5 @@
 // Real-time API integrations for urban data from backend
+import { requestJson } from './apiClient';
 
 export interface BackendAQIResponse {
   status: string;
@@ -6,6 +7,9 @@ export interface BackendAQIResponse {
   station_name: string;
   distance_km: number;
   is_mock: boolean;
+  source: string;
+  observed_at: string | null;
+  fetched_at: string;
   message?: string;
 }
 
@@ -16,6 +20,9 @@ export interface BackendTrafficResponse {
   free_flow_speed: number;
   road_name: string;
   is_mock: boolean;
+  source: string;
+  observed_at: string | null;
+  fetched_at: string;
   message?: string;
 }
 
@@ -28,30 +35,21 @@ export interface StaticLayersResponse {
 }
 
 // Air Quality API (WAQI) via backend
-export async function fetchAQI(lat: number, lng: number): Promise<BackendAQIResponse> {
-  const res = await fetch(`/api/urban/aqi?lat=${lat}&lng=${lng}`);
-  if (!res.ok) {
-    throw new Error(`AQI API HTTP error ${res.status}`);
-  }
-  return res.json();
+export async function fetchAQI(lat: number, lng: number, signal?: AbortSignal): Promise<BackendAQIResponse> {
+  return requestJson(`/api/urban/aqi?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`, { signal });
 }
 
 // Traffic Congestion API (TomTom) via backend
-export async function fetchTrafficFlowTomTom(lat: number, lng: number): Promise<BackendTrafficResponse> {
-  const res = await fetch(`/api/urban/traffic?lat=${lat}&lng=${lng}`);
-  if (!res.ok) {
-    throw new Error(`Traffic API HTTP error ${res.status}`);
-  }
-  return res.json();
+export async function fetchTrafficFlowTomTom(lat: number, lng: number, signal?: AbortSignal): Promise<BackendTrafficResponse> {
+  return requestJson(`/api/urban/traffic?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`, { signal });
 }
 
 // Static Layers (Population density, Crime hotspots) via database
-export async function fetchStaticLayers(lat: number, lng: number): Promise<StaticLayersResponse> {
-  const res = await fetch(`/api/urban/static-layers?lat=${lat}&lng=${lng}`);
-  if (!res.ok) {
-    throw new Error(`Static layers API HTTP error ${res.status}`);
-  }
-  return res.json();
+export async function fetchStaticLayers(lat: number, lng: number, signal?: AbortSignal): Promise<StaticLayersResponse> {
+  return requestJson(
+    `/api/urban/static-layers?lat=${encodeURIComponent(lat)}&lng=${encodeURIComponent(lng)}`,
+    { signal },
+  );
 }
 
 // Mock population density (using known Mumbai reference data)
@@ -80,105 +78,3 @@ export const POPULATION_DENSITY_REFERENCE: Record<string, number> = {
   'Gateway Area': 45000,
   'Chunabhatti': 28000,
 };
-
-// AI-powered insight generation via Claude API
-export async function generateAIInsight(
-  layer: string,
-  topHotspots: Array<{ label: string; value: number }>,
-  apiKey: string
-): Promise<string | null> {
-  try {
-    const hotspotsText = topHotspots
-      .slice(0, 5)
-      .map((h, i) => `${i + 1}. ${h.label}: ${h.value}`)
-      .join('\n');
-
-    const layerContext: Record<string, string> = {
-      traffic: 'Traffic Congestion (% blockage)',
-      pollution: 'Air Quality Index (AQI 0-500)',
-      population: 'Population Density (per km²)',
-      crime: 'Crime Risk Index (per 10,000 pop)',
-    };
-
-    const prompt = `You are an urban analytics AI for Mumbai smart city operations.
-    
-Layer: ${layer} (${layerContext[layer] || 'Unknown'})
-
-Top 5 Hotspots:
-${hotspotsText}
-
-Provide a 2-sentence actionable insight:
-1. Describe the pattern/trend you observe
-2. Suggest ONE specific city planning or operational action
-
-Keep response concise and actionable.`;
-
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        model: 'claude-3-5-sonnet-20241022',
-        max_tokens: 200,
-        messages: [{ role: 'user', content: prompt }],
-      }),
-    });
-
-    if (!res.ok) {
-      console.error('Claude API error:', res.statusText);
-      return null;
-    }
-
-    const data = await res.json();
-    return data.content?.[0]?.text || null;
-  } catch (error) {
-    console.error('AI Insight generation error:', error);
-    return null;
-  }
-}
-
-// Generate full executive report
-export async function generateExecutiveReport(
-  layers: Array<{ name: string; topHotspots: Array<{ label: string; value: number }> }>,
-  apiKey: string
-): Promise<string | null> {
-  try {
-    const layerSummaries = layers
-      .map(
-        (l) =>
-          `${l.name}: Top hotspots are ${l.topHotspots
-            .slice(0, 3)
-            .map((h) => h.label)
-            .join(', ')}`
-      )
-      .join('\n');
-
-    const prompt = `Generate a 4-sentence executive summary for Mumbai's urban operations center covering all layers:
-
-${layerSummaries}
-
-Format: Clear, actionable, suitable for city officials.`;
-
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-      },
-      body: JSON.stringify({
-        model: 'claude-3-5-sonnet-20241022',
-        max_tokens: 300,
-        messages: [{ role: 'user', content: prompt }],
-      }),
-    });
-
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.content?.[0]?.text || null;
-  } catch (error) {
-    console.error('Report generation error:', error);
-    return null;
-  }
-}

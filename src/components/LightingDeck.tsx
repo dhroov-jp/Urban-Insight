@@ -1,20 +1,21 @@
-import { Moon, Info, Globe, X, Activity } from 'lucide-react';
+import { Moon, Info, Globe, X } from 'lucide-react';
 import { cn } from '../lib/utils';
 import type { LightingCheckResponse } from '../lib/lightingApi';
 import { IconButton, Panel, PanelHeader } from './ui';
-import { formatDate } from '../lib/date';
+import { formatDate, formatDateTime } from '../lib/date';
+import { lightingStatusLabel } from '../lib/dataStatus';
 
 interface LightingControlPanelProps {}
 
 export function LightingControlPanel({}: LightingControlPanelProps) {
   return (
-    <Panel className="flex flex-col space-y-6 border-white/5">
-      <PanelHeader icon={Moon} title="Nighttime Lighting" status="VIIRS" statusTone="indigo" />
+    <Panel className="flex flex-col space-y-5 border-white/5 max-h-full overflow-y-auto scrollbar-thin">
+      <PanelHeader icon={Moon} title="Night Lighting" status="NASA VIIRS" statusTone="indigo" />
 
       <div className="glass glass-hover rounded-2xl p-4 border-dashed border-indigo-500/30 flex items-start space-x-3">
         <Info className="w-4 h-4 text-indigo-400 mt-0.5 flex-shrink-0" />
         <p className="text-[10px] text-white/50 leading-relaxed">
-          Based on NASA VIIRS satellite data, ~500m resolution, one reading per night (~1:30 AM pass).
+          Uses NASA VIIRS Black Marble (~500m) observations when available and evaluates recent passes against the 90-day baseline.
         </p>
       </div>
 
@@ -28,21 +29,21 @@ export function LightingControlPanel({}: LightingControlPanelProps) {
             <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 mt-1 flex-shrink-0" />
             <div>
               <p className="text-[10px] font-bold text-emerald-400">Normally Lit</p>
-              <p className="text-[9px] text-white/40 mt-0.5">Radiance is consistent with historical baseline.</p>
+              <p className="text-[9px] text-white/40 mt-0.5">Latest pass is at least 92% of the 90-day baseline.</p>
             </div>
           </div>
           <div className="flex items-start space-x-3 p-3 rounded-xl bg-white/5 border border-white/5">
             <div className="w-2.5 h-2.5 rounded-full bg-amber-500 mt-1 flex-shrink-0" />
             <div>
               <p className="text-[10px] font-bold text-amber-400">Dimmer Than Usual</p>
-              <p className="text-[9px] text-white/40 mt-0.5">Recent readings show a significant drop in light.</p>
+              <p className="text-[9px] text-white/40 mt-0.5">Latest pass dropped more than 8% below the 90-day baseline.</p>
             </div>
           </div>
           <div className="flex items-start space-x-3 p-3 rounded-xl bg-white/5 border border-white/5">
             <div className="w-2.5 h-2.5 rounded-full bg-rose-500 mt-1 flex-shrink-0" />
             <div>
               <p className="text-[10px] font-bold text-rose-400">Chronically Under-Lit</p>
-              <p className="text-[9px] text-white/40 mt-0.5">Sustained period of low light or outage detected.</p>
+              <p className="text-[9px] text-white/40 mt-0.5">3+ of the last 5 passes fell more than 20% below baseline.</p>
             </div>
           </div>
           <div className="flex items-start space-x-3 p-3 rounded-xl bg-white/5 border border-white/5">
@@ -81,7 +82,12 @@ export function LightingResultsPanel({
 
   return (
     <Panel className="flex flex-col max-h-[calc(100vh-12rem)] overflow-y-auto pr-3 border-white/5 shadow-2xl">
-      <PanelHeader icon={Moon} title="Location Selected" status="Live" statusTone="indigo" />
+      <PanelHeader
+        icon={Moon}
+        title="Location Selected"
+        status={result?.is_mock ? undefined : lightingStatusLabel(result, isLoading)}
+        statusTone="indigo"
+      />
 
       <div className="mb-4">
         <div className="flex items-center justify-between mb-4">
@@ -119,6 +125,15 @@ export function LightingResultsPanel({
             </div>
           ) : result ? (
             <div className="ui-card space-y-4 bg-white/[0.02]">
+              {result.status === 'no_data' && (
+                <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-[10px] leading-relaxed text-white/55">
+                  {result.message}
+                </p>
+              )}
+              <p className="text-[8px] text-white/35">
+                Source: {result.source}
+                {result.fetched_at ? ` · Fetched ${formatDateTime(result.fetched_at)} IST` : ''}
+              </p>
               <div className="flex items-center justify-between">
                 <span className="text-[10px] font-black uppercase tracking-wider text-white/40">Status</span>
                 <div className={cn(
@@ -128,15 +143,39 @@ export function LightingResultsPanel({
                   result.classification === 'Chronically under-lit' ? "bg-rose-500/20 text-rose-400 border-rose-500/30" :
                   "bg-gray-500/20 text-gray-400 border-gray-500/30"
                 )}>
-                  {result.classification}
+                  {result.status === 'no_data'
+                    ? 'Not evaluated'
+                    : result.classification}
                 </div>
               </div>
 
-              {result.classification === 'Not evaluated - natural area' ? (
+              {result.status !== 'no_data' && result.classification === 'Not evaluated - natural area' ? (
                 <p className="text-[10px] text-white/50 leading-relaxed bg-white/5 p-3 rounded-xl border border-white/5">
                   This area is classified as park/water/green space and isn't evaluated for lighting adequacy.
                 </p>
-              ) : (
+              ) : result.status === 'demo' ? (
+                <>
+                  <div className="grid grid-cols-2 gap-2 mt-2">
+                    <div className="ui-card bg-black/20">
+                      <p className="text-[8px] text-white/40 uppercase font-bold mb-1">Latest Reading</p>
+                      <p className="text-sm font-black text-white">{result.radiance_value}</p>
+                      <p className="text-[8px] text-indigo-400 mt-1">{formatDate(result.date_used)}</p>
+                    </div>
+                    <div className="ui-card bg-black/20">
+                      <p className="text-[8px] text-white/40 uppercase font-bold mb-1">90-Day Baseline</p>
+                      <p className="text-sm font-black text-white">{result.baseline_average ?? 'Not assessed'}</p>
+                      <p className="text-[8px] text-white/30 mt-1">90-day seeded average</p>
+                    </div>
+                  </div>
+
+                  {result.history && result.history.length > 0 && (
+                    <div className="mt-4 pt-4 border-t border-white/5">
+                      <p className="text-[9px] font-bold text-white/40 uppercase tracking-widest mb-3">Historical Trend</p>
+                      <Sparkline history={result.history} />
+                    </div>
+                  )}
+                </>
+              ) : result.status === 'no_data' ? null : (
                 <>
                   <div className="grid grid-cols-2 gap-2 mt-2">
                     <div className="ui-card bg-black/20">
@@ -147,18 +186,9 @@ export function LightingResultsPanel({
                     <div className="ui-card bg-black/20">
                       <p className="text-[8px] text-white/40 uppercase font-bold mb-1">90-Day Baseline</p>
                       <p className="text-sm font-black text-white">{result.baseline_average}</p>
-                      <p className="text-[8px] text-white/30 mt-1">Average</p>
+                      <p className="text-[8px] text-white/30 mt-1">Average of available real observations</p>
                     </div>
                   </div>
-
-                  {result.is_baseline_seeded && (
-                    <div className="mt-2 flex items-start space-x-2 bg-amber-500/10 border border-amber-500/20 p-2 rounded-lg">
-                      <Activity className="w-3 h-3 text-amber-400 mt-0.5 flex-shrink-0" />
-                      <p className="text-[8px] text-amber-400/80 leading-tight">
-                        Baseline data: partially historical estimate, building toward full satellite record.
-                      </p>
-                    </div>
-                  )}
 
                   {result.history && result.history.length > 0 && (
                     <div className="mt-4 pt-4 border-t border-white/5">

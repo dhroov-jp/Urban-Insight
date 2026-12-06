@@ -22,7 +22,7 @@ export const URBAN_LAYERS: LayerConfig[] = [
     id: 'traffic', 
     name: 'Traffic Congestion', 
     color: '#ef4444', 
-    description: 'Real-time traffic flow and congestion hotspots.',
+    description: 'Traffic congestion layer shown with sample map data.',
     unit: '% Congestion',
     maxValue: 100,
     criticalThreshold: 80
@@ -31,7 +31,7 @@ export const URBAN_LAYERS: LayerConfig[] = [
     id: 'pollution', 
     name: 'Air Quality (AQI)', 
     color: '#10b981', 
-    description: 'Pollution levels and particulate matter distribution.',
+    description: 'Air quality layer shown with sample map data.',
     unit: 'AQI',
     maxValue: 500,
     criticalThreshold: 200
@@ -40,7 +40,7 @@ export const URBAN_LAYERS: LayerConfig[] = [
     id: 'population', 
     name: 'Population Density', 
     color: '#3b82f6', 
-    description: 'Residential and commercial density patterns.',
+    description: 'Seeded demo values only; no dated population-density provider is connected.',
     unit: 'persons/km²',
     maxValue: 300000,
     criticalThreshold: 100000
@@ -49,7 +49,7 @@ export const URBAN_LAYERS: LayerConfig[] = [
     id: 'crime', 
     name: 'Crime Hotspots', 
     color: '#f59e0b', 
-    description: 'Frequency of reported incidents in urban areas.',
+    description: 'Seeded demo values only; no authoritative crime-data provider is connected.',
     unit: 'incidents/10k pop',
     maxValue: 100,
     criticalThreshold: 50

@@ -1,0 +1,42 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    env_file:
+      - deploy.env
+    environment:
+      APP_ENV: production
+      DATABASE_PATH: /data/urbaninsight.sqlite3
+      THUMBNAIL_DIR: /data/thumbnails
+      ENABLE_SCHEDULER: "true"
+    volumes:
+      - urbaninsight-data:/data
+    networks:
+      - urbaninsight-internal
+    restart: unless-stopped
+    init: true
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend.Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    networks:
+      urbaninsight-internal:
+        ipv4_address: 172.28.0.2
+    restart: unless-stopped
+    init: true
+
+volumes:
+  urbaninsight-data:
+
+networks:
+  urbaninsight-internal:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24

@@ -8,7 +8,7 @@
 |-----|-----------------|------------------|--------|
 | **Hardcoded metrics** | AQI: 142, Traffic: 84% (0-100 scale) | Real unit mappings (AQI 0-500, % Congestion, persons/km², incidents/10k) | Panel sees actual urban science, not arbitrary numbers |
 | **Generic "Units" labels** | Every value showed "Units" | Layer-specific units (AQI, km/h, persons/km², incidents) | Instantly looks 5x more professional |
-| **No AI component** | Title said "AI-Powered" but zero AI code | Claude API integration for insights + full report generation | Claim is now backed by actual intelligent analysis |
+| **AI insights** | No backend AI endpoint is enabled | AI provider calls are not made from the browser | Do not put AI credentials in frontend environment variables |
 | **No live indicator** | Static data, no refresh | Pulsing LIVE badge + designed for 60-sec auto-update | System appears actively monitoring |
 | **No alerts** | Data displayed, no action triggers | Critical threshold system auto-detects dangerous values | Demonstrates practical smart city utility |
 | **Dummy data only** | Same hardcoded locations forever | API framework ready for real WAQI, TomTom, census data | Can go live with one environment variable per API |
@@ -20,18 +20,16 @@
 
 ### ✅ Step 1: Created API Integration Layer (`src/lib/api.ts`)
 ```typescript
-// Real-time data fetching functions:
-- fetchAQI(lat, lng, apiKey)           // WAQI - World Air Quality Index
-- fetchTrafficFlowTomTom(lat, lng, apiKey) // TomTom Traffic Flow
+// Backend-proxied data fetching functions:
+- fetchAQI(lat, lng)                   // WAQI via FastAPI
+- fetchTrafficFlowTomTom(lat, lng)     // TomTom via FastAPI
 - POPULATION_DENSITY_REFERENCE         // Mumbai benchmark data
-- generateAIInsight(layer, hotspots, apiKey) // Claude 3.5 Sonnet
-- generateExecutiveReport(layers, apiKey)   // Multi-layer summary
 ```
 
 **Endpoints Ready**:
-- WAQI: `https://api.waqi.info/feed/geo:{lat};{lng}/?token={key}`
-- TomTom: `https://api.tomtom.com/traffic/services/4/flowSegmentData/absolute/10/json`
-- Claude: `https://api.anthropic.com/v1/messages`
+- WAQI: backend `/api/urban/aqi`
+- TomTom: backend `/api/urban/traffic`
+- AI-generated insights are not currently implemented as a backend endpoint.
 
 ---
 
@@ -173,7 +171,7 @@ useEffect(() => {
 - **Population**: "High-density Bandra/Dadar need vertical development and transit infrastructure."
 - **Crime**: "Mankhurd/Govandi hotspots. Enhanced surveillance could reduce incidents by 25%."
 
-**Live API Ready**: Replace demo with `generateAIInsight()` call when Anthropic API key available.
+**AI endpoint**: Not implemented. Keep AI provider credentials out of the frontend; a future server-side endpoint would need validation and rate limiting.
 
 ---
 
@@ -214,47 +212,21 @@ RECOMMENDATION: Implement integrated smart city response system.
 
 ## How To Enable Real APIs (When Ready)
 
-### Step 1: Get Free API Keys
+### Step 1: Configure Backend Provider Keys
 
 | Service | Free Tier | Sign Up |
 |---------|-----------|---------|
 | **WAQI** | Unlimited queries | https://waqi.info/ |
 | **TomTom** | 2,500 req/day | https://developer.tomtom.com/ |
-| **Anthropic** | $5 free credit | https://console.anthropic.com/ |
+### Step 2: Add Provider Keys To The Backend Environment
 
-### Step 2: Add Environment Variables
-
-`.env` file:
+`server/.env` file (never use `VITE_` for private provider keys):
 ```
-VITE_WAQI_API_KEY=your_waqi_key_here
-VITE_TOMTOM_API_KEY=your_tomtom_key_here
-VITE_ANTHROPIC_API_KEY=your_anthropic_key_here
+WAQI_API_KEY=your_waqi_key_here
+TOMTOM_API_KEY=your_tomtom_key_here
 ```
 
-### Step 3: Replace Demo Calls
-
-In `src/App.tsx`, enable the real API calls:
-```typescript
-// Replace this demo insight:
-setAiInsight(demoInsights[activeLayerId]);
-
-// With this real call:
-const insight = await generateAIInsight(activeLayerId, topSpots, apiKey);
-if (insight) setAiInsight(insight);
-```
-
-### Step 4: Activate Auto-Refresh
-
-```typescript
-// In a useEffect, add:
-const interval = setInterval(async () => {
-  const aqi = await fetchAQI(19.076, 72.877, waqiKey);
-  const traffic = await fetchTrafficFlowTomTom(19.076, 72.877, tomtomKey);
-  // Update datasets with real data...
-}, 60000); // Every 60 seconds
-
-return () => clearInterval(interval);
-```
+Set `VITE_API_BASE_URL` only to configure the backend URL. No provider API keys belong in the Vite environment.
 
 ---
 
@@ -263,7 +235,7 @@ return () => clearInterval(interval);
 - ✅ **Live badge**: "System is monitoring now"
 - ✅ **Real units**: "These are scientific metrics"
 - ✅ **Critical alerts**: "System is watchful & responsive"
-- ✅ **AI insights**: "There's actual intelligence here"
+- ✅ **Data provenance**: "Live and demo sources are clearly distinguished"
 - ✅ **Downloadable report**: "Take-home action document"
 - ✅ **Layer descriptions**: "We understand urban challenges"
 - ✅ **Heatmap visualization**: "Spatial patterns are clear"
@@ -318,4 +290,3 @@ Both modes use **identical UI** — seamless transition.
 ---
 
 **You're now presentation-ready. Good luck! 🚀**
-

@@ -1,5 +1,5 @@
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, useMapEvents, useMap } from 'react-leaflet';
+import React, { Suspense, lazy, useCallback, useState, useMemo, useEffect, useRef } from 'react';
+import { MapContainer, TileLayer, Marker, Popup, ZoomControl, useMapEvents, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 import Papa from 'papaparse';
@@ -36,31 +36,21 @@ import {
   Footprints,
   Bike,
   Bus,
-  CalendarDays
+  CalendarDays,
+  MessageCircle,
+  MapPin,
+  FileText,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { 
-  AreaChart, 
-  Area, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip as RechartsTooltip, 
-  ResponsiveContainer,
-  BarChart,
-  Bar
-} from 'recharts';
 import { cn } from './lib/utils';
 import { DataPoint, URBAN_LAYERS, INITIAL_DATA } from './types';
 import HeatmapLayer from './components/HeatmapLayer';
 import DrawAOILayer from './components/DrawAOILayer';
+import RegionalAreaLayer from './components/RegionalAreaLayer';
 import ConstructionChangeLayer from './components/ConstructionChangeLayer';
 import { MapSearchMarker } from './components/MapSearchMarker';
-import { ConstructionControlPanel, ConstructionResultsPanel } from './components/ConstructionDeck';
-import { LightingControlPanel, LightingResultsPanel } from './components/LightingDeck';
-import { ReservoirControlPanel, ReservoirResultsPanel } from './components/ReservoirDeck';
 import { checkConstructionActivity, ConstructionApiError, type ConstructionCheckResponse } from './lib/constructionApi';
-import { generateAIInsight, generateExecutiveReport, POPULATION_DENSITY_REFERENCE, fetchAQI, fetchTrafficFlowTomTom, fetchStaticLayers } from './lib/api';
+import { POPULATION_DENSITY_REFERENCE, fetchAQI, fetchTrafficFlowTomTom, fetchStaticLayers } from './lib/api';
 
 // Reservoir tracking imports
 import {
@@ -76,8 +66,31 @@ import {
 import { checkLightingAdequacy, type LightingCheckResponse } from './lib/lightingApi';
 import { geocodeLocation, type GeocodingResult } from './lib/geocoding';
 import { formatDate, formatDateTime } from './lib/date';
+import { predictTravel, type TravelMode, type TravelPredictionResponse } from './lib/travelApi';
+import { isLatestSelectionRequest, selectionRequestKey } from './lib/selectionRequest';
+import { providerStatusLabel } from './lib/dataStatus';
 import { Moon } from 'lucide-react';
+import UrbanPulsePanel from './components/UrbanPulsePanel';
+import { setAnonymousSessionIdProvider } from './lib/apiClient';
+import { createAnonymousSession, type AnonymousSession } from './lib/anonymousSession';
+import UrbanPulseMapLayer from './components/UrbanPulseMapLayer';
+import type { UrbanPulseReport } from './lib/urbanPulseApi';
+import SavedLocationsPanel, { type SavedPoint } from './components/SavedLocationsPanel';
+import {
+  appendRegionalArea,
+  createRegionalAreaId,
+  MAX_REGIONAL_AREAS,
+  type RegionalArea,
+} from './lib/regionalMatrix';
 
+const ReportsPanel = lazy(() => import('./components/ReportsPanel'));
+const RegionalMatrixPanel = lazy(() => import('./components/RegionalMatrixPanel'));
+const ConstructionControlPanel = lazy(() => import('./components/ConstructionDeck').then(module => ({ default: module.ConstructionControlPanel })));
+const ConstructionResultsPanel = lazy(() => import('./components/ConstructionDeck').then(module => ({ default: module.ConstructionResultsPanel })));
+const LightingControlPanel = lazy(() => import('./components/LightingDeck').then(module => ({ default: module.LightingControlPanel })));
+const LightingResultsPanel = lazy(() => import('./components/LightingDeck').then(module => ({ default: module.LightingResultsPanel })));
+const ReservoirControlPanel = lazy(() => import('./components/ReservoirDeck').then(module => ({ default: module.ReservoirControlPanel })));
+const ReservoirResultsPanel = lazy(() => import('./components/ReservoirDeck').then(module => ({ default: module.ReservoirResultsPanel })));
 
 // Fix Leaflet marker icon issue
 // @ts-ignore
@@ -88,48 +101,13 @@ L.Icon.Default.mergeOptions({
   shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
 });
 
-const LAYER_ANALYTICS: Record<string, { title: string, metric: string, color: string, data: any[] }> = {
-  traffic: {
-    title: 'Flow Velocity',
-    metric: '84% Efficiency',
-    color: '#3b82f6',
-    data: [
-      { time: '00:00', value: 20 }, { time: '03:00', value: 15 }, { time: '06:00', value: 45 },
-      { time: '09:00', value: 95 }, { time: '12:00', value: 70 }, { time: '15:00', value: 65 },
-      { time: '18:00', value: 98 }, { time: '21:00', value: 50 }, { time: '24:00', value: 30 },
-    ]
-  },
-  pollution: {
-    title: 'Atmospheric Load',
-    metric: '142 AQI (High)',
-    color: '#10b981',
-    data: [
-      { time: '00:00', value: 60 }, { time: '03:00', value: 75 }, { time: '06:00', value: 65 },
-      { time: '09:00', value: 110 }, { time: '12:00', value: 160 }, { time: '15:00', value: 145 },
-      { time: '18:00', value: 170 }, { time: '21:00', value: 120 }, { time: '24:00', value: 140 },
-    ]
-  },
-  population: {
-    title: 'Density Flux',
-    metric: '12.4k / km²',
-    color: '#8b5cf6',
-    data: [
-      { time: '00:00', value: 10 }, { time: '03:00', value: 5 }, { time: '06:00', value: 30 },
-      { time: '09:00', value: 85 }, { time: '12:00', value: 95 }, { time: '15:00', value: 90 },
-      { time: '18:00', value: 80 }, { time: '21:00', value: 40 }, { time: '24:00', value: 15 },
-    ]
-  },
-  crime: {
-    title: 'Incident Probability',
-    metric: '0.04% Risk',
-    color: '#f43f5e',
-    data: [
-      { time: '00:00', value: 40 }, { time: '03:00', value: 55 }, { time: '06:00', value: 20 },
-      { time: '09:00', value: 15 }, { time: '12:00', value: 10 }, { time: '15:00', value: 15 },
-      { time: '18:00', value: 30 }, { time: '21:00', value: 60 }, { time: '24:00', value: 75 },
-    ]
-  }
+const formatTravelDate = (value: string) => {
+  const [year, month, day] = value.split('-');
+  return `${day}-${month}-${year}`;
 };
+
+const formatSourceTimestamp = (value?: string | null) =>
+  value ? `${formatDateTime(value)} IST` : 'Not provided';
 
 type ViewState = 'landing' | 'map' | 'categories' | 'regional' | 'travel';
 type ModuleState = 'urban' | 'construction' | 'reservoirs' | 'lighting';
@@ -150,11 +128,20 @@ const getAppHistoryState = (): AppHistoryState => {
   };
 };
 
-const formatTravelTime = (hour: number, minute = 0) => {
-  const normalizedHour = ((hour % 24) + 24) % 24;
-  const period = normalizedHour >= 12 ? 'PM' : 'AM';
-  const displayHour = normalizedHour % 12 || 12;
-  return `${displayHour}:${String(minute).padStart(2, '0')} ${period}`;
+const formatTravelDuration = (seconds: number) => {
+  const minutes = Math.round(seconds / 60);
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+};
+
+const formatTravelDateTime = (value: string, includeDate = false) => {
+  const date = new Date(value);
+  return date.toLocaleString('en-IN', {
+    ...(includeDate ? { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' } : {}),
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: 'Asia/Kolkata',
+  });
 };
 
 interface MapEventsProps {
@@ -170,6 +157,20 @@ const MapEvents = ({ onMapClick }: MapEventsProps) => {
   return null;
 };
 
+const SavedLocationMapFocus = ({ point }: { point: SavedPoint | null }) => {
+  const map = useMap();
+  useEffect(() => {
+    if (point) map.flyTo([point.latitude, point.longitude], Math.max(map.getZoom(), 14), { duration: 0.8 });
+  }, [map, point]);
+  return point ? (
+    <Marker position={[point.latitude, point.longitude]}>
+      <Popup>
+        <div className="text-xs font-bold">Saved location</div>
+      </Popup>
+    </Marker>
+  ) : null;
+};
+
 const MapResizeHandler = () => {
   const map = useMap();
   useEffect(() => {
@@ -180,8 +181,15 @@ const MapResizeHandler = () => {
     const timer1 = setTimeout(handleResize, 150);
     const timer2 = setTimeout(handleResize, 500);
     window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleResize);
+    window.visualViewport?.addEventListener('resize', handleResize);
+    const observer = new ResizeObserver(handleResize);
+    observer.observe(map.getContainer());
     return () => {
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
+      window.visualViewport?.removeEventListener('resize', handleResize);
+      observer.disconnect();
       clearTimeout(timer1);
       clearTimeout(timer2);
     };
@@ -190,10 +198,46 @@ const MapResizeHandler = () => {
 };
 
 export default function App() {
+  const [anonymousSession, setAnonymousSession] = useState<AnonymousSession | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const sessionAbortRef = useRef<AbortController | null>(null);
+
+  const initializeAnonymousSession = useCallback(async () => {
+    sessionAbortRef.current?.abort();
+    const controller = new AbortController();
+    sessionAbortRef.current = controller;
+    setSessionLoading(true);
+    setSessionError(null);
+    setAnonymousSession(null);
+    setAnonymousSessionIdProvider(null);
+    try {
+      const session = await createAnonymousSession(controller.signal);
+      if (controller.signal.aborted) return;
+      setAnonymousSession(session);
+      setAnonymousSessionIdProvider(() => session.session_id);
+    } catch (error) {
+      if (controller.signal.aborted || (error instanceof Error && error.name === 'AbortError')) return;
+      setSessionError(error instanceof Error ? error.message : 'Unable to assign anonymous session.');
+    } finally {
+      if (!controller.signal.aborted) setSessionLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void initializeAnonymousSession();
+    return () => {
+      sessionAbortRef.current?.abort();
+      setAnonymousSessionIdProvider(null);
+    };
+  }, [initializeAnonymousSession]);
   const initialHistoryState = getAppHistoryState();
   const [view, setView] = useState<ViewState>(initialHistoryState.view);
   const [activeLayerId, setActiveLayerId] = useState<string>('traffic');
   const [datasets, setDatasets] = useState<Record<string, DataPoint[]>>(INITIAL_DATA);
+  const [regionalAreas, setRegionalAreas] = useState<RegionalArea[]>([]);
+  const [regionalSelectionMode, setRegionalSelectionMode] = useState<'map' | 'draw' | null>(null);
+  const [regionalSelectionError, setRegionalSelectionError] = useState<string | null>(null);
   const [clickedPoint, setClickedPoint] = useState<{ lat: number, lng: number, label: string, value: number } | null>(null);
   const [threshold, setThreshold] = useState<number>(0);
   const [selectedPoint, setSelectedPoint] = useState<DataPoint | null>(null);
@@ -208,10 +252,9 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Record<string, string>>({});
   const [criticalAlerts, setCriticalAlerts] = useState<Array<{ layer: string; location: string; value: number; unit: string }>>([]);
   const [aiInsight, setAiInsight] = useState<string>('');
-  const [showReportModal, setShowReportModal] = useState(false);
-  const [reportContent, setReportContent] = useState<string>('');
   const [isLoadingInsight, setIsLoadingInsight] = useState(false);
-  const [isLoadingReport, setIsLoadingReport] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
+  const [reportContent] = useState('');
   const [uploadedRowCount, setUploadedRowCount] = useState<number>(0);
   const [showUploadSuccess, setShowUploadSuccess] = useState(false);
 
@@ -220,6 +263,7 @@ export default function App() {
   const [constructionAOI, setConstructionAOI] = useState<GeoJSON.Polygon | null>(null);
   const [isCheckingConstruction, setIsCheckingConstruction] = useState(false);
   const [constructionResult, setConstructionResult] = useState<ConstructionCheckResponse | null>(null);
+
   const [constructionError, setConstructionError] = useState<string | null>(null);
   const [lookbackDays, setLookbackDays] = useState(60);
   const [baselineOffsetDays, setBaselineOffsetDays] = useState(180);
@@ -243,6 +287,8 @@ export default function App() {
   const geocodeTimeoutRef = useRef<any>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const searchAbortControllerRef = useRef<AbortController | null>(null);
+  const constructionAbortControllerRef = useRef<AbortController | null>(null);
+  const selectedLocationRequestKeyRef = useRef<string | null>(null);
 
   // --- Live & static urban layers state ---
   const [trafficData, setTrafficData] = useState<any>(null);
@@ -264,18 +310,72 @@ export default function App() {
   const [travelDestination, setTravelDestination] = useState('');
   const [travelStartDate, setTravelStartDate] = useState(new Date().toISOString().slice(0, 10));
   const [travelEndDate, setTravelEndDate] = useState(new Date(Date.now() + 6 * 86400000).toISOString().slice(0, 10));
-  const [travelMode, setTravelMode] = useState<'car' | 'transit' | 'taxi' | 'train' | 'walking' | 'bicycle'>('car');
-  const [travelRecommendation, setTravelRecommendation] = useState<{
-    date: string;
-    day: string;
-    departure: string;
-    arrival: string;
-    duration: string;
-    traffic: string;
-    explanation: string;
-    alternatives: Array<{ departure: string; duration: string; traffic: string }>;
-    evaluatedDates: Array<{ date: string; day: string; score: number }>;
-  } | null>(null);
+  const [travelMode, setTravelMode] = useState<TravelMode>('car');
+  const [travelRecommendation, setTravelRecommendation] = useState<TravelPredictionResponse | null>(null);
+  const [isTravelLoading, setIsTravelLoading] = useState(false);
+  const [travelError, setTravelError] = useState<string | null>(null);
+  const travelAbortControllerRef = useRef<AbortController | null>(null);
+  const [isUrbanPulseOpen, setIsUrbanPulseOpen] = useState(false);
+  const [isUrbanPulseLocationPickMode, setIsUrbanPulseLocationPickMode] = useState(false);
+  const [urbanPulseLocation, setUrbanPulseLocation] = useState<{ latitude: number; longitude: number; location_name?: string } | null>(null);
+  const [urbanPulseReports, setUrbanPulseReports] = useState<UrbanPulseReport[]>([]);
+  const [urbanPulseMapFocus, setUrbanPulseMapFocus] = useState<UrbanPulseReport | null>(null);
+  const [isSavedLocationsOpen, setIsSavedLocationsOpen] = useState(false);
+  const [isSavedLocationPickMode, setIsSavedLocationPickMode] = useState(false);
+  const [savedLocationSelectedPoint, setSavedLocationSelectedPoint] = useState<SavedPoint | null>(null);
+  const [savedLocationMapFocus, setSavedLocationMapFocus] = useState<SavedPoint | null>(null);
+  const [savedLocationsUnreadCount, setSavedLocationsUnreadCount] = useState(0);
+  const [isReportsOpen, setIsReportsOpen] = useState(false);
+  const [isReportMapPickMode, setIsReportMapPickMode] = useState(false);
+  const [reportMapPoint, setReportMapPoint] = useState<RegionalArea | null>(null);
+
+  useEffect(() => {
+    if (view === 'map' && activeModule === 'construction') return;
+
+    setConstructionAOI(null);
+    setConstructionResult(null);
+    setConstructionError(null);
+    setIsCheckingConstruction(false);
+  }, [activeModule, view]);
+
+  useEffect(() => {
+    if (view !== 'regional') {
+      setRegionalSelectionMode(null);
+      setRegionalSelectionError(null);
+    }
+  }, [view]);
+
+  useEffect(() => () => {
+    constructionAbortControllerRef.current?.abort();
+  }, [constructionAOI, activeModule, view]);
+
+  useEffect(() => {
+    const titles: Record<ViewState, string> = {
+      landing: 'UrbanInsight | Urban Intelligence Platform',
+      map: 'UrbanInsight | Dashboard',
+      categories: 'UrbanInsight | Intelligence Modules',
+      regional: 'UrbanInsight | Regional Intelligence',
+      travel: 'UrbanInsight | Journey Intelligence',
+    };
+    const mapTitles: Record<string, string> = {
+      traffic: 'UrbanInsight | Traffic Intelligence',
+      pollution: 'UrbanInsight | Air Quality',
+      construction: 'UrbanInsight | Construction Monitoring',
+      reservoirs: 'UrbanInsight | Water Intelligence',
+      lighting: 'UrbanInsight | Lighting Intelligence',
+    };
+    const moduleTitles: Record<ModuleState, string> = {
+      urban: mapTitles[activeLayerId] || titles.map,
+      construction: 'UrbanInsight | Construction Monitoring',
+      reservoirs: 'UrbanInsight | Water Intelligence',
+      lighting: 'UrbanInsight | Lighting Intelligence',
+    };
+    document.title = isUrbanPulseOpen
+      ? 'UrbanInsight | UrbanPulse'
+      : view === 'map'
+        ? moduleTitles[activeModule]
+        : titles[view];
+  }, [activeLayerId, activeModule, isUrbanPulseOpen, view]);
 
   const urbanCacheRef = useRef<Record<string, {
     traffic: any;
@@ -291,58 +391,46 @@ export default function App() {
     setActiveModule(nextModule);
   };
 
+  const openSavedLocations = () => {
+    setIsSavedLocationsOpen(true);
+  };
+
+  const openReports = () => {
+    setIsReportsOpen(true);
+  };
+
   const swapTravelLocations = () => {
     setTravelSource(travelDestination);
     setTravelDestination(travelSource);
   };
 
-  const findBestTravelTime = (event: React.FormEvent) => {
+  const focusUrbanPulseReport = (report: UrbanPulseReport) => {
+    setUrbanPulseMapFocus(report);
+    if (view !== 'map' || activeModule !== 'urban') navigateToView('map', 'urban');
+  };
+
+  const findBestTravelTime = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!travelSource.trim() || !travelDestination.trim()) return;
+    if (!travelSource.trim() || !travelDestination.trim() || !travelStartDate || !travelEndDate || travelStartDate > travelEndDate) return;
 
-    if (!travelStartDate || !travelEndDate || travelStartDate > travelEndDate) return;
-
-    const seed = [...`${travelSource}${travelDestination}${travelStartDate}${travelEndDate}`]
-      .reduce((total, character) => total + character.charCodeAt(0), 0);
-    const rangeStart = new Date(`${travelStartDate}T12:00:00`);
-    const rangeEnd = new Date(`${travelEndDate}T12:00:00`);
-    const evaluatedDates: Array<{ date: string; day: string; score: number }> = [];
-    for (const date = new Date(rangeStart); date <= rangeEnd; date.setDate(date.getDate() + 1)) {
-      const weekday = date.getDay();
-      const score = (weekday === 0 || weekday === 6 ? 30 : 0) + ((weekday * 7 + seed) % 17);
-      evaluatedDates.push({
-        date: date.toISOString().slice(0, 10),
-        day: date.toLocaleDateString('en-IN', { weekday: 'long' }),
-        score,
-      });
+    setIsTravelLoading(true);
+    setTravelError(null);
+    setTravelRecommendation(null);
+    travelAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    travelAbortControllerRef.current = controller;
+    try {
+      const result = await predictTravel(travelSource, travelDestination, travelStartDate, travelEndDate, travelMode, controller.signal);
+      if (travelAbortControllerRef.current === controller) setTravelRecommendation(result);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === 'AbortError')) {
+        setTravelError(error instanceof Error ? error.message : 'LIVE ROUTING DATA UNAVAILABLE');
+      }
+    } finally {
+      if (travelAbortControllerRef.current === controller) {
+        setIsTravelLoading(false);
+      }
     }
-    const bestDate = [...evaluatedDates].sort((a, b) => a.score - b.score)[0];
-    const recommendationDate = bestDate.date;
-    const recommendationDay = bestDate.day;
-    const baseMinutes = 42 + (seed % 24);
-    const modeAdjustment = travelMode === 'walking' ? 28 : travelMode === 'bicycle' ? 12 : travelMode === 'train' ? -8 : 0;
-    const traffic = travelMode === 'train' || travelMode === 'walking' ? 'Low' : seed % 3 === 0 ? 'Moderate' : 'Low';
-    const departureHour = travelMode === 'train' ? 8 : traffic === 'Moderate' ? 10 : 9;
-    const departure = formatTravelTime(departureHour);
-    const totalMinutes = Math.max(18, baseMinutes + modeAdjustment);
-    const departureMinute = 0;
-    const arrivalHour = departureHour + Math.floor((totalMinutes + departureMinute) / 60);
-    const arrival = formatTravelTime(arrivalHour, totalMinutes % 60);
-    setTravelRecommendation({
-      date: recommendationDate,
-      day: recommendationDay,
-      departure,
-      arrival,
-      duration: `${Math.floor(totalMinutes / 60) ? `${Math.floor(totalMinutes / 60)}h ` : ''}${totalMinutes % 60}m`,
-      traffic,
-      explanation: `The calendar compared every day from ${travelStartDate} to ${travelEndDate}. ${recommendationDay} scored best because it avoids the weekend and has the lowest expected congestion for this route. The recommended time balances the selected travel mode with that day's traffic pattern.`,
-      alternatives: [8, 10, 11].map((hour, index) => ({
-        departure: formatTravelTime(hour),
-        duration: `${Math.floor((totalMinutes + index * 7) / 60) ? `${Math.floor((totalMinutes + index * 7) / 60)}h ` : ''}${(totalMinutes + index * 7) % 60}m`,
-        traffic: index === 1 ? 'Moderate' : traffic,
-      })),
-      evaluatedDates,
-    });
   };
 
   useEffect(() => {
@@ -365,6 +453,60 @@ export default function App() {
   }, []);
 
   const handleMapClick = (lat: number, lng: number) => {
+    if (isReportMapPickMode) {
+      setReportMapPoint({
+        id: createRegionalAreaId(),
+        name: `Map point ${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+        latitude: lat,
+        longitude: lng,
+        selectionType: 'point',
+      });
+      setIsReportMapPickMode(false);
+      openReports();
+      return;
+    }
+
+    if (isSavedLocationPickMode) {
+      setSavedLocationSelectedPoint({ latitude: lat, longitude: lng });
+      setIsSavedLocationPickMode(false);
+      openSavedLocations();
+      return;
+    }
+
+    if (view === 'regional' && regionalSelectionMode === 'map') {
+      if (regionalAreas.length >= MAX_REGIONAL_AREAS) {
+        setRegionalSelectionError(`Compare up to ${MAX_REGIONAL_AREAS} areas at a time.`);
+      } else {
+        const area: RegionalArea = {
+          id: createRegionalAreaId(),
+          name: `Area ${regionalAreas.length + 1}`,
+          latitude: lat,
+          longitude: lng,
+          selectionType: 'point',
+        };
+        const updatedAreas = appendRegionalArea(regionalAreas, area);
+        if (updatedAreas.length === regionalAreas.length) {
+          setRegionalSelectionError('That map point is already in the comparison.');
+        } else {
+          setRegionalAreas(updatedAreas);
+          setRegionalSelectionError(null);
+        }
+      }
+      setRegionalSelectionMode(null);
+      return;
+    }
+
+    if (isUrbanPulseLocationPickMode) {
+      setUrbanPulseLocation({
+        latitude: lat,
+        longitude: lng,
+        location_name: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+      });
+      setIsUrbanPulseLocationPickMode(false);
+      setIsUrbanPulseOpen(true);
+      return;
+    }
+    selectedLocationRequestKeyRef.current = selectionRequestKey(lat, lng);
     // 1. Find nearest point in active layer datasets
     const data = datasets[activeLayerId] || [];
     let nearest = data.length > 0 ? data[0] : null;
@@ -502,6 +644,7 @@ export default function App() {
   };
 
   const handleSearchedLocation = (location: GeocodingResult) => {
+    selectedLocationRequestKeyRef.current = selectionRequestKey(location.latitude, location.longitude);
     setSearchedLocation(location);
     setSearchQuery(location.displayName);
     setSearchSuggestions([]);
@@ -523,6 +666,33 @@ export default function App() {
       label: location.displayName,
       value: 0,
     });
+  };
+
+  const addRegionalPolygon = (
+    polygon: GeoJSON.Polygon,
+    centroid: { latitude: number; longitude: number },
+  ) => {
+    if (regionalAreas.length >= MAX_REGIONAL_AREAS) {
+      setRegionalSelectionError(`Compare up to ${MAX_REGIONAL_AREAS} areas at a time.`);
+      setRegionalSelectionMode(null);
+      return;
+    }
+    const area: RegionalArea = {
+      id: createRegionalAreaId(),
+      name: `Area ${regionalAreas.length + 1}`,
+      latitude: centroid.latitude,
+      longitude: centroid.longitude,
+      selectionType: 'polygon',
+      boundary: polygon,
+    };
+    const updatedAreas = appendRegionalArea(regionalAreas, area);
+    if (updatedAreas.length === regionalAreas.length) {
+      setRegionalSelectionError('An area with this centroid is already in the comparison.');
+    } else {
+      setRegionalAreas(updatedAreas);
+      setRegionalSelectionError(null);
+    }
+    setRegionalSelectionMode(null);
   };
 
   const executeLocationSearch = async (query = searchQuery) => {
@@ -601,14 +771,22 @@ export default function App() {
       setTrafficData(null);
       setAqiData(null);
       setStaticLayersData(null);
+      setIsTrafficLoading(false);
+      setIsAqiLoading(false);
+      setIsStaticLoading(false);
       setTrafficError(null);
       setAqiError(null);
       setStaticError(null);
       return;
     }
 
+    let isCurrentRequest = true;
+    const controller = new AbortController();
     const { lat, lng } = clickedPoint;
-    const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+    const cacheKey = selectionRequestKey(lat, lng);
+    if (selectedLocationRequestKeyRef.current !== cacheKey) {
+      return () => controller.abort();
+    }
     const now = Date.now();
     const cached = urbanCacheRef.current[cacheKey];
 
@@ -623,9 +801,15 @@ export default function App() {
       setIsTrafficLoading(false);
       setIsAqiLoading(false);
       setIsStaticLoading(false);
-      return;
+      return () => {
+        isCurrentRequest = false;
+        controller.abort();
+      };
     }
 
+    setTrafficData(null);
+    setAqiData(null);
+    setStaticLayersData(null);
     setIsTrafficLoading(true);
     setIsAqiLoading(true);
     setIsStaticLoading(true);
@@ -633,19 +817,16 @@ export default function App() {
     setAqiError(null);
     setStaticError(null);
     
-    // Also reset lighting if in lighting module
-    if (activeModule === 'lighting') {
-      setIsLightingLoading(true);
-      setLightingResult(null);
-      setLightingError(null);
-    }
-
     let trafficRes: any = null;
     let aqiRes: any = null;
     let staticRes: any = null;
 
     const maybeCache = () => {
-      if (trafficRes && aqiRes && staticRes) {
+      if (
+        trafficRes && trafficRes.status !== 'error'
+        && aqiRes && aqiRes.status !== 'error'
+        && staticRes && staticRes.status !== 'error'
+      ) {
         urbanCacheRef.current[cacheKey] = {
           traffic: trafficRes,
           aqi: aqiRes,
@@ -658,72 +839,136 @@ export default function App() {
     // 1. Fetch live TomTom Traffic data
     const getTraffic = async () => {
       try {
-        const res = await fetchTrafficFlowTomTom(lat, lng);
+        const res = await fetchTrafficFlowTomTom(lat, lng, controller.signal);
+        if (!isCurrentRequest || !isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)) return;
         trafficRes = res;
-        setTrafficData(res);
+        if (isCurrentRequest) setTrafficData(res);
         if (res.status === 'error') {
-          setTrafficError(res.message || 'Error fetching traffic');
+          if (isCurrentRequest) setTrafficError(res.message || 'Error fetching traffic');
         }
         maybeCache();
       } catch (err: any) {
-        setTrafficError(err.message || 'Error fetching traffic');
+        if (
+          isCurrentRequest
+          && isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)
+          && err.name !== 'AbortError'
+        ) {
+          setTrafficError(err.message || 'Error fetching traffic');
+        }
       } finally {
-        setIsTrafficLoading(false);
+        if (isCurrentRequest && isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)) {
+          setIsTrafficLoading(false);
+        }
       }
     };
 
     // 2. Fetch live WAQI Air Quality data
     const getAqi = async () => {
       try {
-        const res = await fetchAQI(lat, lng);
+        const res = await fetchAQI(lat, lng, controller.signal);
+        if (!isCurrentRequest || !isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)) return;
         aqiRes = res;
-        setAqiData(res);
+        if (isCurrentRequest) setAqiData(res);
         if (res.status === 'error') {
-          setAqiError(res.message || 'Error fetching AQI');
+          if (isCurrentRequest) setAqiError(res.message || 'Error fetching AQI');
         }
         maybeCache();
       } catch (err: any) {
-        setAqiError(err.message || 'Error fetching AQI');
+        if (
+          isCurrentRequest
+          && isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)
+          && err.name !== 'AbortError'
+        ) {
+          setAqiError(err.message || 'Error fetching AQI');
+        }
       } finally {
-        setIsAqiLoading(false);
+        if (isCurrentRequest && isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)) {
+          setIsAqiLoading(false);
+        }
       }
     };
 
     // 3. Fetch static Population & Crime database records
     const getStatic = async () => {
       try {
-        const res = await fetchStaticLayers(lat, lng);
+        const res = await fetchStaticLayers(lat, lng, controller.signal);
+        if (!isCurrentRequest || !isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)) return;
         staticRes = res;
-        setStaticLayersData(res);
+        if (isCurrentRequest) setStaticLayersData(res);
         if (res.status === 'error') {
-          setStaticError(res.message || 'Error fetching static layers');
+          if (isCurrentRequest) setStaticError(res.message || 'Error fetching static layers');
         }
         maybeCache();
       } catch (err: any) {
-        setStaticError(err.message || 'Error fetching static layers');
+        if (
+          isCurrentRequest
+          && isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)
+          && err.name !== 'AbortError'
+        ) {
+          setStaticError(err.message || 'Error fetching static layers');
+        }
       } finally {
-        setIsStaticLoading(false);
+        if (isCurrentRequest && isLatestSelectionRequest(cacheKey, selectedLocationRequestKeyRef.current, controller.signal)) {
+          setIsStaticLoading(false);
+        }
       }
     };
 
     getTraffic();
     getAqi();
     getStatic();
-    
-    if (activeModule === 'lighting') {
-      const getLighting = async () => {
-        try {
-          const res = await checkLightingAdequacy(lat, lng);
-          setLightingResult(res);
-        } catch (err: any) {
-          setLightingError(err.message || 'Error checking lighting');
-        } finally {
+    return () => {
+      isCurrentRequest = false;
+      controller.abort();
+    };
+  }, [clickedPoint?.lat, clickedPoint?.lng]);
+
+  useEffect(() => {
+    if (activeModule !== 'lighting' || !clickedPoint) {
+      setIsLightingLoading(false);
+      setLightingResult(null);
+      setLightingError(null);
+      return;
+    }
+
+    let isCurrentRequest = true;
+    const controller = new AbortController();
+    const { lat, lng } = clickedPoint;
+    const requestKey = selectionRequestKey(lat, lng);
+    if (selectedLocationRequestKeyRef.current !== requestKey) {
+      return () => controller.abort();
+    }
+    setIsLightingLoading(true);
+    setLightingResult(null);
+    setLightingError(null);
+
+    const loadLighting = async () => {
+      try {
+        const result = await checkLightingAdequacy(lat, lng, controller.signal);
+        if (isCurrentRequest && isLatestSelectionRequest(requestKey, selectedLocationRequestKeyRef.current, controller.signal)) {
+          setLightingResult(result);
+        }
+      } catch (error) {
+        if (
+          isCurrentRequest
+          && isLatestSelectionRequest(requestKey, selectedLocationRequestKeyRef.current, controller.signal)
+          && !(error instanceof Error && error.name === 'AbortError')
+        ) {
+          setLightingError(error instanceof Error ? error.message : 'Error checking lighting');
+        }
+      } finally {
+        if (isCurrentRequest && isLatestSelectionRequest(requestKey, selectedLocationRequestKeyRef.current, controller.signal)) {
           setIsLightingLoading(false);
         }
-      };
-      getLighting();
-    }
-  }, [clickedPoint, activeModule]);
+      }
+    };
+
+    void loadLighting();
+    return () => {
+      isCurrentRequest = false;
+      controller.abort();
+    };
+  }, [activeModule, clickedPoint?.lat, clickedPoint?.lng]);
 
   // Reactively sync clickedPoint.value to the active layer's metrics
   useEffect(() => {
@@ -819,13 +1064,17 @@ export default function App() {
     setScrapeReservoirError(null);
     setScrapeReservoirSuccess(false);
     try {
-      await triggerManualScrape();
+      const refreshResult = await triggerManualScrape();
       // Reload summary
       const sum = await fetchReservoirCurrent();
       setReservoirSummary(sum);
       setReservoirError(null);
-      setScrapeReservoirSuccess(true);
-      setTimeout(() => setScrapeReservoirSuccess(false), 4000);
+      if (refreshResult.status === 'cached') {
+        setScrapeReservoirError(refreshResult.message);
+      } else {
+        setScrapeReservoirSuccess(true);
+        setTimeout(() => setScrapeReservoirSuccess(false), 4000);
+      }
     } catch (err: any) {
       setScrapeReservoirError(err.message || "Failed to trigger scrape.");
       setReservoirError(err.message || "Failed to refresh live reservoir data.");
@@ -880,30 +1129,6 @@ export default function App() {
     generateInsight();
   }, [activeLayerId, activeLayer, datasets]);
 
-  const handleGenerateReport = async () => {
-    setIsLoadingReport(true);
-    const report = `EXECUTIVE SUMMARY - MUMBAI URBAN OPERATIONS
-Generated: ${formatDateTime(new Date())}
-
-TRAFFIC CONGESTION: Peak congestion at Andheri Station (100%), BKC (100%), and Dadar TT (100%). Recommend signal optimization and traffic diversions on alternative routes.
-
-AIR QUALITY: Critical AQI readings in industrial zones (Andheri: 280, Kurla: 260). Recommend emission controls and industrial compliance checks.
-
-POPULATION DENSITY: Highest density in Dharavi (ref: 300k/km²), Bandra (40k/km²), and Dadar (45k/km²). Strategic urban planning needed for these high-density corridors.
-
-CRIME HOTSPOTS: Elevated incident rates in Mankhurd (95 incidents) and Govandi (85 incidents). Recommend enhanced surveillance and community engagement programs.
-
-RECOMMENDATION: Implement integrated smart city response system coordinating traffic, environmental, and public safety interventions.`;
-    
-    setReportContent(report);
-    setShowReportModal(true);
-    setIsLoadingReport(false);
-  };
-
-
-
-  const analytics = useMemo(() => LAYER_ANALYTICS[activeLayerId] || LAYER_ANALYTICS.traffic, [activeLayerId]);
-
   const filteredData = useMemo(() => {
     const data = datasets[activeLayerId] || [];
     return data.filter(p => p.value >= threshold);
@@ -915,7 +1140,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
   }, [filteredData]);
 
   const isInspectorOpen = activeModule === 'reservoirs'
-    ? Boolean(selectedLakeName)
+    ? true
     : activeModule === 'construction'
       ? Boolean(clickedPoint || constructionResult)
       : Boolean(clickedPoint);
@@ -965,6 +1190,9 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
 
   const handleCheckConstruction = async () => {
     if (!constructionAOI) return;
+    constructionAbortControllerRef.current?.abort();
+    const controller = new AbortController();
+    constructionAbortControllerRef.current = controller;
     setIsCheckingConstruction(true);
     setConstructionError(null);
     try {
@@ -974,17 +1202,19 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
           baseline_offset_days: baselineOffsetDays,
           max_cloud_cover: maxCloudCover,
         },
-      });
+      }, controller.signal);
+      if (constructionAbortControllerRef.current !== controller) return;
       setConstructionResult(result);
       if (result.status === 'no_scenes_found') {
         setConstructionError(null); // shown inline in the results panel, not as a form error
       }
     } catch (err) {
+      if (controller.signal.aborted) return;
       const message = err instanceof ConstructionApiError ? err.message : 'Unexpected error checking construction activity.';
       setConstructionError(message);
       setConstructionResult(null);
     } finally {
-      setIsCheckingConstruction(false);
+      if (constructionAbortControllerRef.current === controller) setIsCheckingConstruction(false);
     }
   };
 
@@ -1029,6 +1259,16 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                 <div className="h-px w-12 bg-white/20" />
                 <p className="text-xs font-black text-white/40 uppercase tracking-[0.6em]">Command & Control v2.4.0</p>
                 <div className="h-px w-12 bg-white/20" />
+              </div>
+              <div className="pt-3 flex justify-center">
+                <span className="glass inline-flex items-center gap-2 rounded-full border border-white/10 px-4 py-1.5 text-[10px] font-mono tracking-wider text-emerald-300/90">
+                  <span className={cn("h-2 w-2 rounded-full", anonymousSession ? "bg-emerald-400" : sessionError ? "bg-rose-400" : "bg-amber-400 animate-pulse")} />
+                  {anonymousSession
+                    ? `Anonymous ID: ${anonymousSession.display_id}`
+                    : sessionLoading
+                      ? 'Assigning Anonymous ID…'
+                      : 'Anonymous ID unavailable'}
+                </span>
               </div>
             </div>
           </div>
@@ -1144,7 +1384,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
       </section>
 
       {/* Features Section */}
-      <section className="py-32 px-8 max-w-7xl mx-auto w-full space-y-24">
+      <section className="py-32 pb-40 px-8 max-w-7xl mx-auto w-full space-y-24">
         <div className="text-center space-y-4">
           <h2 className="text-6xl font-black italic uppercase tracking-tighter">Advanced <span className="text-emerald-400">Capabilities</span></h2>
           <p className="text-sm font-bold text-white/40 uppercase tracking-[0.4em]">Next-generation urban data processing</p>
@@ -1182,19 +1422,19 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
   );
 
   const renderCategories = () => (
-    <div className="flex flex-col items-center justify-center h-full space-y-16 relative z-10 px-8 max-w-7xl mx-auto">
+    <div className="flex min-h-full flex-col items-center justify-start space-y-12 relative z-10 px-8 py-12 pb-28 max-w-7xl mx-auto">
       <motion.div 
         initial={{ y: -20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         className="text-center space-y-4"
       >
         <div className="flex items-center justify-center space-x-4 mb-2">
-          <button onClick={() => navigateToView('landing')} className="glass p-3 rounded-2xl hover:bg-white/10 transition-all absolute left-8 top-12">
+          <button onClick={() => navigateToView('landing')} aria-label="Back to dashboard" className="glass p-3 rounded-2xl hover:bg-white/10 transition-all absolute left-8 top-12">
             <ChevronLeft className="w-6 h-6" />
           </button>
           <h2 className="text-5xl font-black italic uppercase tracking-tighter">Analysis <span className="text-emerald-400">Domains</span></h2>
         </div>
-        <p className="text-sm font-bold text-white/40 uppercase tracking-[0.4em]">Select a data vertical to explore regional intensity</p>
+        <p className="text-sm font-bold text-white/40 uppercase tracking-[0.4em]">Choose a focus area for your source-labelled regional comparison</p>
       </motion.div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 w-full">
@@ -1318,6 +1558,35 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
             <div className="w-8 h-1 bg-white/10 rounded-full group-hover:w-16 group-hover:bg-white/40 transition-all duration-500" />
           </div>
         </motion.button>
+
+        <motion.button
+          key="urbanpulse"
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: (URBAN_LAYERS.length + 3) * 0.1 }}
+          whileHover={{ y: -15, scale: 1.02 }}
+          onClick={() => setIsUrbanPulseOpen(true)}
+          className="glass group p-10 rounded-[3rem] border-emerald-400/20 hover:border-emerald-400/50 transition-all text-center space-y-8 relative overflow-hidden"
+        >
+          <div className="absolute inset-0 bg-gradient-to-b from-emerald-500/10 to-transparent opacity-70 group-hover:opacity-100 transition-opacity" />
+          <div className="relative z-10 w-24 h-24 mx-auto rounded-[2rem] flex items-center justify-center transition-all duration-500 shadow-2xl bg-emerald-500/20 text-emerald-400 group-hover:bg-emerald-500 group-hover:text-black group-hover:shadow-[0_0_30px_rgba(16,185,129,0.5)]">
+            <MessageCircle className="w-12 h-12" />
+          </div>
+          <div className="relative z-10">
+            <div className="flex items-center justify-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <h3 className="text-2xl font-black uppercase tracking-tight italic">UrbanPulse</h3>
+            </div>
+            <p className="text-[10px] text-white/50 mt-3 font-bold uppercase tracking-widest leading-relaxed">
+              Live reports from people on the ground
+            </p>
+          </div>
+          <div className="relative z-10 pt-4 flex justify-center">
+            <span className="rounded-full border border-emerald-400/30 px-4 py-2 text-[9px] text-emerald-300 font-black uppercase tracking-widest group-hover:bg-emerald-500 group-hover:text-black transition-all">
+              Open live feed
+            </span>
+          </div>
+        </motion.button>
       </div>
     </div>
   );
@@ -1331,11 +1600,18 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
       { id: 'walking' as const, label: 'Walking', icon: Footprints },
       { id: 'bicycle' as const, label: 'Bicycle', icon: Bike },
     ];
+    const best = travelRecommendation?.best;
+    const bestArrival = best
+      ? new Date(new Date(best.departureTime).getTime() + best.durationWithTrafficSeconds * 1000).toISOString()
+      : null;
+    const bestDate = best?.departureTime.slice(0, 10);
+    const bestDay = best ? new Date(`${bestDate}T12:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long' }) : '';
+    const trafficColor = (classification: string) => classification === 'LOW' ? 'text-emerald-400' : classification === 'MODERATE' ? 'text-amber-400' : 'text-rose-400';
 
     return (
-      <div className="flex flex-col h-full relative z-10 p-8 md:p-12 space-y-8 overflow-y-auto custom-scrollbar">
+      <div className="flex flex-col h-full relative z-10 p-8 md:p-12 pb-28 space-y-8 overflow-y-auto custom-scrollbar">
         <div className="flex items-center space-x-6">
-          <button onClick={() => navigateToView('categories')} className="glass p-4 rounded-2xl hover:bg-white/10 transition-all border-white/5">
+          <button onClick={() => navigateToView('categories')} aria-label="Back to modules" className="glass p-4 rounded-2xl hover:bg-white/10 transition-all border-white/5">
             <ChevronLeft className="w-6 h-6" />
           </button>
           <div>
@@ -1382,33 +1658,43 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
               </div>
             </div>
 
-            <button type="submit" className="w-full bg-emerald-500 text-black rounded-xl py-4 text-xs font-black uppercase tracking-[0.25em] hover:bg-emerald-400 transition-all">
-              Find Best Day and Time
+            <button type="submit" disabled={isTravelLoading} className="w-full bg-emerald-500 text-black rounded-xl py-4 text-xs font-black uppercase tracking-[0.25em] hover:bg-emerald-400 transition-all disabled:cursor-wait disabled:opacity-60">
+              {isTravelLoading ? 'Calculating routes…' : 'Find Best Day and Time'}
             </button>
-            <p className="text-[10px] text-white/25 leading-relaxed">Recommendations currently use a local route heuristic. Connect a live routing provider later for traffic-aware estimates.</p>
+            {travelError && <p className="text-xs text-rose-300 leading-relaxed">{travelError}</p>}
+            <p className="text-[10px] text-white/25 leading-relaxed">Evaluates traffic-aware routing for each available departure slot. Future estimates are labelled separately from live traffic.</p>
           </form>
 
           <div className="space-y-6">
-            {travelRecommendation ? (
+            {travelRecommendation && best ? (
               <>
                 <div className="glass rounded-[2.5rem] p-7 border-emerald-500/30 bg-emerald-500/5 space-y-6">
                   <div className="flex items-center justify-between">
                     <span className="text-[9px] font-black uppercase tracking-[0.3em] text-emerald-400">Best day and departure</span>
                     <Clock className="w-5 h-5 text-emerald-400" />
                   </div>
+                  <p className="text-[9px] font-black uppercase tracking-widest text-emerald-300">{best.sourceState}</p>
                   <div>
-                    <p className="text-sm text-white/50">{travelRecommendation.day}, {travelRecommendation.date}</p>
-                    <p className="text-5xl font-black italic tracking-tighter mt-1">{travelRecommendation.departure}</p>
+                    <p className="text-sm text-white/50">{bestDay}, {bestDate && formatTravelDate(bestDate)}</p>
+                    <p className="text-5xl font-black italic tracking-tighter mt-1">{formatTravelDateTime(best.departureTime)}</p>
                   </div>
                   <div className="grid grid-cols-3 gap-3 border-t border-white/10 pt-5">
-                    <div><p className="text-[8px] text-white/30 uppercase tracking-widest">Journey</p><p className="font-black mt-1">{travelRecommendation.duration}</p></div>
-                    <div><p className="text-[8px] text-white/30 uppercase tracking-widest">Traffic</p><p className="font-black mt-1 text-emerald-400">{travelRecommendation.traffic}</p></div>
-                    <div><p className="text-[8px] text-white/30 uppercase tracking-widest">Arrival</p><p className="font-black mt-1">{travelRecommendation.arrival}</p></div>
+                    <div><p className="text-[8px] text-white/30 uppercase tracking-widest">Journey</p><p className="font-black mt-1">{formatTravelDuration(best.durationWithTrafficSeconds)}</p></div>
+                    <div><p className="text-[8px] text-white/30 uppercase tracking-widest">Traffic</p><p className={cn("font-black mt-1", trafficColor(best.trafficClassification))}>{best.trafficClassification}</p></div>
+                    <div><p className="text-[8px] text-white/30 uppercase tracking-widest">Arrival</p><p className="font-black mt-1">{bestArrival && formatTravelDateTime(bestArrival)}</p></div>
                   </div>
                 </div>
                 <div className="glass rounded-[2.5rem] p-7 border-white/5 space-y-3">
                   <p className="text-[9px] font-black uppercase tracking-[0.3em] text-white/40">Why this time?</p>
-                  <p className="text-sm text-white/65 leading-relaxed">{travelRecommendation.explanation}</p>
+                  <p className="text-sm text-white/65 leading-relaxed">
+                    {formatTravelDateTime(best.departureTime)} has the lowest predicted travel time among the evaluated departures.
+                    <br />Estimated journey: {formatTravelDuration(best.durationWithTrafficSeconds)}
+                    <br />Normal journey: {formatTravelDuration(best.staticDurationSeconds)}
+                    <br />Traffic impact: {best.trafficDelaySeconds >= 0 ? '+' : ''}{formatTravelDuration(best.trafficDelaySeconds)}
+                    <br />Data: {travelRecommendation.dataSource}
+                  </p>
+                  {best.cached && <p className="text-[9px] text-amber-300/70 uppercase tracking-widest">Route result served from server cache</p>}
+                  <p className="text-[9px] text-white/30 uppercase tracking-widest">Traffic data · Updated {formatTravelDateTime(travelRecommendation.updatedAt)}</p>
                 </div>
               </>
             ) : (
@@ -1421,7 +1707,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
           </div>
         </div>
 
-        {travelRecommendation && (
+        {travelRecommendation && best && (
           <div className="max-w-7xl w-full mx-auto space-y-6">
             <div className="glass rounded-[2.5rem] p-7 border-white/5">
               <div className="flex items-center justify-between mb-5">
@@ -1438,13 +1724,13 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
                 {travelRecommendation.evaluatedDates.map((candidate) => {
-                  const isBest = candidate.date === travelRecommendation.date;
+                  const isBest = candidate.date === bestDate;
                   const date = new Date(`${candidate.date}T12:00:00`);
                   return (
                     <div key={candidate.date} className={cn("rounded-xl p-3 text-center border transition-all", isBest ? "bg-emerald-500 text-black border-emerald-400 shadow-[0_0_20px_rgba(16,185,129,0.2)]" : "bg-white/5 border-white/5 text-white/60")}>
                       <p className="text-[9px] font-black uppercase tracking-widest">{date.toLocaleDateString('en-IN', { weekday: 'short' })}</p>
                       <p className="text-lg font-black mt-1">{date.getDate()}</p>
-                      <p className={cn("text-[8px] uppercase tracking-widest mt-1", isBest ? "text-black/60" : "text-white/25")}>{isBest ? 'Best day' : 'Available'}</p>
+                      <p className={cn("text-[8px] uppercase tracking-widest mt-1", isBest ? "text-black/60" : "text-white/25")}>{isBest ? `${formatTravelDuration(candidate.bestDurationSeconds)} · Best day` : formatTravelDuration(candidate.bestDurationSeconds)}</p>
                     </div>
                   );
                 })}
@@ -1461,9 +1747,9 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {travelRecommendation.alternatives.map((alternative) => (
-                <div key={alternative.departure} className="bg-white/5 border border-white/5 rounded-xl p-4 flex items-center justify-between">
-                  <div><p className="text-lg font-black">{alternative.departure}</p><p className="text-[9px] text-white/35 uppercase tracking-widest">{alternative.duration}</p></div>
-                  <span className={cn("text-[9px] font-black uppercase tracking-widest", alternative.traffic === 'Low' ? "text-emerald-400" : "text-amber-400")}>{alternative.traffic}</span>
+                <div key={alternative.departureTime} className="bg-white/5 border border-white/5 rounded-xl p-4 flex items-center justify-between">
+                  <div><p className="text-lg font-black">{formatTravelDateTime(alternative.departureTime)}</p><p className="text-[9px] text-white/35 uppercase tracking-widest">{formatTravelDuration(alternative.durationWithTrafficSeconds)}</p></div>
+                  <span className={cn("text-[9px] font-black uppercase tracking-widest", trafficColor(alternative.trafficClassification))}>{alternative.trafficClassification}</span>
                 </div>
               ))}
             </div>
@@ -1475,175 +1761,42 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
   };
 
   const renderRegional = () => {
-    const data = filteredData;
-    const maxVal = Math.max(...(datasets[activeLayerId] || []).map(p => p.value), 1);
-    const avgVal = Math.round(data.reduce((acc, p) => acc + p.value, 0) / (data.length || 1));
-    const sortedData = [...data].sort((a, b) => b.value - a.value);
-
     return (
-      <div className="flex flex-col h-full relative z-10 p-12 space-y-8 overflow-y-auto custom-scrollbar">
-        {/* Critical Alerts Banner */}
-        <AnimatePresence>
-          {criticalAlerts.length > 0 && (
-            <motion.div 
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              className="glass rounded-2xl p-4 border-rose-500/30 bg-rose-500/5 flex items-start space-x-4"
-            >
-              <AlertTriangle className="w-5 h-5 text-rose-400 flex-shrink-0 mt-1" />
-              <div className="flex-1 space-y-1">
-                <p className="text-xs font-black uppercase tracking-widest text-rose-400">Critical Alerts</p>
-                {criticalAlerts.map((alert, i) => (
-                  <p key={i} className="text-xs text-white/60">
-                    {alert.location}: {alert.value} {alert.unit}
-                  </p>
-                ))}
-              </div>
-            </motion.div>
+      <Suspense fallback={<div className="relative z-10 p-6 text-sm text-white/60">Loading Regional Matrix…</div>}>
+        <RegionalMatrixPanel
+          areas={regionalAreas}
+          onAddArea={(area) => setRegionalAreas(current => appendRegionalArea(current, area))}
+          onRenameArea={(areaId, name) => setRegionalAreas(current =>
+            current.map(area => area.id === areaId ? { ...area, name } : area),
           )}
-        </AnimatePresence>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-8">
-            <button onClick={() => navigateToView('categories')} className="glass p-4 rounded-2xl hover:bg-white/10 transition-all border-white/5">
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-            <div>
-              <div className="flex items-center space-x-3 mb-1">
-                <div className={cn(
-                  "w-2 h-2 rounded-full animate-pulse",
-                  activeLayerId === 'traffic' && "bg-blue-400",
-                  activeLayerId === 'pollution' && "bg-emerald-400",
-                  activeLayerId === 'population' && "bg-purple-400",
-                  activeLayerId === 'crime' && "bg-rose-400"
-                )} />
-                <span className="text-[10px] font-black uppercase tracking-[0.4em] text-white/40">Regional Intelligence Matrix</span>
-              </div>
-              <h2 className="text-5xl font-black italic uppercase tracking-tighter">{activeLayer.name} <span className="text-emerald-400">Activity Distribution</span></h2>
-            </div>
-          </div>
-          
-          <div className="flex items-center space-x-6">
-            {/* Live Badge */}
-            <motion.div 
-              animate={{ opacity: [0.5, 1] }}
-              transition={{ duration: 1.5, repeat: Infinity }}
-              className="glass px-4 py-2 rounded-full flex items-center space-x-2 border-emerald-500/30"
-            >
-              <div className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span className="text-[8px] font-black uppercase tracking-widest text-emerald-400">Live</span>
-            </motion.div>
-            
-            <div className="glass px-8 py-4 rounded-[2rem] flex items-center space-x-8 border-white/5">
-              <div className="text-center">
-                <p className="text-[8px] font-black text-white/30 uppercase tracking-widest mb-1">Average Index</p>
-                <p className="text-2xl font-black italic tracking-tighter">{avgVal}</p>
-              </div>
-              <div className="w-px h-8 bg-white/10" />
-              <div className="text-center">
-                <p className="text-[8px] font-black text-white/30 uppercase tracking-widest mb-1">Peak Intensity</p>
-                <p className="text-2xl font-black italic tracking-tighter text-rose-400">{maxVal}</p>
-              </div>
-              <div className="w-px h-8 bg-white/10" />
-              <div className="text-center">
-                <p className="text-[8px] font-black text-white/30 uppercase tracking-widest mb-1">Active Nodes</p>
-                <p className="text-2xl font-black italic tracking-tighter text-emerald-400">{data.length}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-6">
-          {sortedData.map((point, i) => (
-            <motion.div
-              key={i}
-              initial={{ opacity: 0, scale: 0.9, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ delay: i * 0.03 }}
-              whileHover={{ scale: 1.05, zIndex: 20 }}
-              className={cn(
-                "p-8 rounded-[2.5rem] border transition-all duration-500 flex flex-col justify-between h-56 relative overflow-hidden group shadow-2xl",
-                getIntensityColor(point.value, maxVal)
-              )}
-            >
-              {/* Decorative background element */}
-              <div className="absolute -right-4 -bottom-4 opacity-10 group-hover:opacity-20 transition-opacity">
-                {activeLayerId === 'traffic' && <Activity className="w-32 h-32" />}
-                {activeLayerId === 'pollution' && <Wind className="w-32 h-32" />}
-                {activeLayerId === 'population' && <Users className="w-32 h-32" />}
-                {activeLayerId === 'crime' && <ShieldAlert className="w-32 h-32" />}
-              </div>
-
-              <div className="relative z-10 flex justify-between items-start">
-                <div className="space-y-1">
-                  <h4 className="text-sm font-black uppercase tracking-widest leading-none">{point.label}</h4>
-                  <p className="text-[8px] font-bold uppercase tracking-widest opacity-60">Sector {i + 101}</p>
-                </div>
-                <div className="p-2 bg-black/20 rounded-xl backdrop-blur-md border border-white/10">
-                  <Maximize2 className="w-4 h-4" />
-                </div>
-              </div>
-
-              <div className="relative z-10 flex flex-col space-y-2">
-                <div className="flex items-baseline space-x-2">
-                  <span className="text-5xl font-black tracking-tighter italic leading-none">{point.value}</span>
-                  <span className="text-[10px] font-black uppercase tracking-widest opacity-60">{activeLayer.unit}</span>
-                </div>
-                <div className="w-full h-1.5 bg-black/20 rounded-full overflow-hidden">
-                  <motion.div 
-                    initial={{ width: 0 }}
-                    animate={{ width: `${(point.value / maxVal) * 100}%` }}
-                    className="h-full bg-white/40"
-                  />
-                </div>
-                <div className="flex justify-between items-center mt-2">
-                  <span className="text-[8px] font-black uppercase tracking-widest opacity-60">Intensity Index</span>
-                  <div className="flex space-x-1">
-                    {[1, 2, 3, 4, 5].map(dot => (
-                      <div 
-                        key={dot} 
-                        className={cn(
-                          "w-1 h-1 rounded-full",
-                          dot <= (point.value / maxVal) * 5 ? "bg-white" : "bg-white/20"
-                        )} 
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </motion.div>
-          ))}
-        </div>
-
-        {/* AI Insight Panel */}
-        <motion.div 
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="glass rounded-3xl p-8 border-emerald-500/20 bg-emerald-500/5 space-y-4 mt-8"
-        >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center space-x-3">
-              <TrendingUp className="w-5 h-5 text-emerald-400" />
-              <h3 className="text-sm font-black uppercase tracking-widest text-emerald-400">AI-Powered Insight</h3>
-            </div>
-            <motion.div 
-              animate={{ rotate: isLoadingInsight ? 360 : 0 }}
-              transition={{ duration: 2, repeat: Infinity, repeatType: "loop" }}
-            >
-              <Zap className={cn("w-4 h-4", isLoadingInsight ? "text-emerald-400" : "text-white/30")} />
-            </motion.div>
-          </div>
-          <p className="text-sm leading-relaxed text-white/80">{aiInsight || 'Analyzing patterns...'}</p>
-          <button 
-            onClick={handleGenerateReport}
-            disabled={isLoadingReport}
-            className="mt-4 w-full glass-hover p-3 rounded-xl flex items-center justify-center space-x-2 border-white/5 hover:border-emerald-500/30 transition-all disabled:opacity-50"
-          >
-            <Download className="w-4 h-4" />
-            <span className="text-xs font-black uppercase tracking-widest">{isLoadingReport ? 'Generating...' : 'Generate Executive Report'}</span>
-          </button>
-        </motion.div>
-      </div>
+          onRemoveArea={(areaId) => setRegionalAreas(current => current.filter(area => area.id !== areaId))}
+          onClearAreas={() => {
+            setRegionalAreas([]);
+            setRegionalSelectionMode(null);
+            setRegionalSelectionError(null);
+          }}
+          focusLayerId={activeLayerId}
+          selectionMode={regionalSelectionMode}
+          onPickOnMap={() => {
+            setRegionalSelectionError(null);
+            setRegionalSelectionMode('map');
+          }}
+          onDrawArea={() => {
+            setRegionalSelectionError(null);
+            setRegionalSelectionMode('draw');
+          }}
+          onCancelSelection={() => {
+            setRegionalSelectionMode(null);
+            setRegionalSelectionError(null);
+          }}
+          selectionError={regionalSelectionError}
+          onClearSelectionError={() => setRegionalSelectionError(null)}
+          onBack={() => {
+            setRegionalSelectionMode(null);
+            navigateToView('categories');
+          }}
+        />
+      </Suspense>
     );
   };
 
@@ -1666,7 +1819,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
             className="glass rounded-3xl p-8 max-w-2xl w-full max-h-[80vh] overflow-auto border-white/10 space-y-6"
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-2xl font-black uppercase italic tracking-tighter">Executive Report</h2>
+              <h2 className="text-2xl font-black uppercase italic tracking-tighter">Sample Executive Report</h2>
               <button 
                 onClick={() => setShowReportModal(false)}
                 className="p-2 hover:bg-white/10 rounded-xl transition-all"
@@ -1711,8 +1864,8 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
 
   return (
     <div className={cn(
-      "w-screen h-screen relative bg-[#050505] text-white font-sans selection:bg-emerald-500 selection:text-black",
-      view === 'landing' ? "overflow-y-auto" : "overflow-hidden"
+      "urban-app w-screen h-screen relative bg-[#050505] text-white font-sans selection:bg-emerald-500 selection:text-black",
+      view === 'landing' || view === 'categories' ? "overflow-y-auto" : "overflow-hidden"
     )}>
       {/* Upload Success Toast */}
       <AnimatePresence>
@@ -1743,7 +1896,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
       {/* Background Map (Visible in Map View or as Blur in others) */}
       <div className={cn(
         "fixed inset-0 top-0 left-0 w-screen h-screen z-0 map-viewport-container transition-all duration-1000",
-        view === 'map' ? "opacity-100" : "opacity-30 blur-md scale-110"
+        view === 'map' ? "opacity-100" : view === 'regional' ? "opacity-75" : "opacity-30 blur-md scale-110"
       )}>
         <MapContainer 
           center={[19.0760, 72.8777]} 
@@ -1752,13 +1905,33 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
           zoomControl={false}
         >
           <MapResizeHandler />
+          <ZoomControl position="bottomright" />
           <TileLayer
             attribution='&copy; <a href="https://www.esri.com/">Esri</a>'
             url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
           />
           {activeModule === 'urban' && <HeatmapLayer points={heatmapPoints} />}
-          {(activeModule === 'urban' || activeModule === 'construction' || activeModule === 'lighting') && <MapEvents onMapClick={handleMapClick} />}
+          {((isReportMapPickMode || isUrbanPulseLocationPickMode || activeModule === 'urban' || activeModule === 'construction' || activeModule === 'lighting')
+            || isSavedLocationPickMode)
+            && !(view === 'regional' && regionalSelectionMode === 'draw')
+            && <MapEvents onMapClick={handleMapClick} />}
           <MapSearchMarker location={searchedLocation} onSelect={handleSearchedLocation} />
+          <SavedLocationMapFocus point={savedLocationMapFocus} />
+          <RegionalAreaLayer
+            areas={regionalAreas}
+            active={view === 'regional' && regionalSelectionMode === 'draw'}
+            visible={view === 'regional'}
+            onAreaCreated={addRegionalPolygon}
+            onSelectionError={setRegionalSelectionError}
+          />
+          {isUrbanPulseOpen && view === 'map' && activeModule === 'urban' && (
+            <UrbanPulseMapLayer
+              reports={urbanPulseReports}
+              focus={urbanPulseMapFocus}
+              draftLocation={urbanPulseLocation}
+              onSelect={(report) => setUrbanPulseMapFocus(report)}
+            />
+          )}
           <DrawAOILayer
             active={view === 'map' && activeModule === 'construction'}
             onAOIChange={(geojson) => {
@@ -1782,6 +1955,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
               <Marker
                 key={`reservoir-${lake.reservoirName}`}
                 position={[lake.latitude, lake.longitude]}
+                title={`${lake.reservoirName} reservoir, ${lake.percentage.toFixed(1)}% full`}
                 icon={L.divIcon({
                   className: 'custom-div-icon',
                   html: `<div class="relative flex items-center justify-center">
@@ -1827,6 +2001,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
             <Marker 
               key={`${activeLayerId}-${idx}`} 
               position={[point.latitude, point.longitude]}
+              title={`${point.label || activeLayer.name} — ${activeLayer.name} sample`}
               icon={L.divIcon({
                 className: 'custom-div-icon',
                 html: `<div class="relative flex items-center justify-center">
@@ -1875,10 +2050,16 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
           </motion.div>
         )}
         {view === 'map' && (
-          <motion.div key="map" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="h-full relative z-10 pointer-events-none">
+          <motion.div
+            key="map"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className={cn('urban-map-view h-full relative z-10 pointer-events-none', isInspectorOpen && 'urban-has-inspector')}
+          >
             {/* Top Command Bar */}
-            <header className="absolute top-0 left-0 right-0 z-50 h-20 px-8 flex items-center justify-between pointer-events-none">
-              <div className="flex items-center space-x-12 pointer-events-auto">
+            <header className="urban-command-bar absolute top-0 left-0 right-0 z-50 h-20 px-8 flex items-center justify-between pointer-events-none">
+              <div className="urban-command-primary flex items-center space-x-12 pointer-events-auto">
                 <button onClick={() => navigateToView('landing')} className="flex items-center space-x-3 group">
                   <div className="w-10 h-10 glass rounded-xl flex items-center justify-center border-emerald-500/30 group-hover:bg-emerald-500 group-hover:text-black transition-all">
                     <Globe className="w-6 h-6 text-emerald-400 group-hover:text-inherit" />
@@ -1886,13 +2067,12 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                   <div className="leading-none">
                     <h1 className="text-xl font-black tracking-tighter text-white uppercase italic">Urban<span className="text-emerald-400">Insight</span></h1>
                     <div className="flex items-center space-x-2 mt-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping" />
-                      <p className="text-[8px] font-bold text-white/40 uppercase tracking-[0.2em]">Live System Status: Optimal</p>
+                      <p className="text-[8px] font-bold text-white/40 uppercase tracking-[0.2em]">Urban Intelligence Dashboard</p>
                     </div>
                   </div>
                 </button>
 
-                <div className="relative">
+                <div className="urban-search relative">
                   <div className={cn(
                     "glass rounded-2xl flex items-center px-4 py-2 transition-all duration-500 border-white/5",
                     isSearchFocused ? "w-96 border-emerald-500/30 shadow-[0_0_20px_rgba(16,185,129,0.1)]" : "w-64"
@@ -1953,25 +2133,25 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                 </div>
 
                 {/* Module Switcher: Urban Layers vs Construction Monitoring */}
-                <div className="glass rounded-2xl p-1 flex items-center gap-1 border-white/5 ui-module-tabs">
+                <div className="glass rounded-2xl p-1 flex items-center gap-1 border-white/5 ui-module-tabs urban-module-tabs">
                   <button
                     onClick={() => navigateToView('map', 'urban')}
                     className={cn(
-                      "ui-module-tab flex items-center justify-center space-x-2 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
-                      activeModule === 'urban' ? "bg-emerald-500 text-black" : "text-white/40 hover:text-white/70"
+                      "ui-module-tab flex items-center justify-center gap-2 px-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
+                      activeModule === 'urban' ? "bg-emerald-500 text-black" : "text-white/55 hover:text-white/85"
                     )}
                   >
-                    <Layers className="w-3.5 h-3.5" />
+                    <Layers className="w-3.5 h-3.5 shrink-0" />
                     <span>Urban Layers</span>
                   </button>
                   <button
                     onClick={() => navigateToView('map', 'construction')}
                     className={cn(
-                      "ui-module-tab flex items-center justify-center space-x-2 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
-                      activeModule === 'construction' ? "bg-emerald-500 text-black" : "text-white/40 hover:text-white/70"
+                      "ui-module-tab flex items-center justify-center gap-2 px-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
+                      activeModule === 'construction' ? "bg-emerald-500 text-black" : "text-white/55 hover:text-white/85"
                     )}
                   >
-                    <HardHat className="w-3.5 h-3.5" />
+                    <HardHat className="w-3.5 h-3.5 shrink-0" />
                     <span>Construction</span>
                   </button>
                   <button
@@ -1980,40 +2160,54 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                       setSelectedLakeName(null);
                     }}
                     className={cn(
-                      "ui-module-tab flex items-center justify-center space-x-2 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
-                      activeModule === 'reservoirs' ? "bg-emerald-500 text-black" : "text-white/40 hover:text-white/70"
+                      "ui-module-tab flex items-center justify-center gap-2 px-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
+                      activeModule === 'reservoirs' ? "bg-emerald-500 text-black" : "text-white/55 hover:text-white/85"
                     )}
                   >
-                    <Droplet className="w-3.5 h-3.5" />
+                    <Droplet className="w-3.5 h-3.5 shrink-0" />
                     <span>Reservoirs</span>
                   </button>
                   <button
                     onClick={() => navigateToView('map', 'lighting')}
                     className={cn(
-                      "ui-module-tab flex items-center justify-center space-x-2 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
-                      activeModule === 'lighting' ? "bg-emerald-500 text-black" : "text-white/40 hover:text-white/70"
+                      "ui-module-tab flex items-center justify-center gap-2 px-3 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all",
+                      activeModule === 'lighting' ? "bg-emerald-500 text-black" : "text-white/55 hover:text-white/85"
                     )}
                   >
-                    <Moon className="w-3.5 h-3.5" />
+                    <Moon className="w-3.5 h-3.5 shrink-0" />
                     <span>Lighting</span>
                   </button>
                 </div>
               </div>
 
-              <div className="flex items-center space-x-4 pointer-events-auto">
-                <button aria-label="Notifications" className="ui-icon-button glass glass-hover">
+              <div className="urban-user-actions flex items-center space-x-4 pointer-events-auto">
+                <button aria-label="Notifications" onClick={openSavedLocations} className="ui-icon-button glass glass-hover">
                   <Bell className="w-5 h-5 text-white/60" />
                 </button>
-                <div className="glass rounded-2xl p-1 flex items-center space-x-3 pl-3 pr-1 border-white/10">
-                  <span className="text-xs font-bold text-white/60 uppercase tracking-widest">Admin</span>
-                  <div className="w-8 h-8 rounded-xl bg-emerald-500/20 border border-emerald-500/30 overflow-hidden">
-                    <img src="https://picsum.photos/seed/admin/100/100" alt="Admin" referrerPolicy="no-referrer" />
-                  </div>
+                <div className="session-id-pill glass" role="status" aria-live="polite">
+                  <span className={cn("session-id-dot", anonymousSession ? "bg-emerald-400" : sessionError ? "bg-rose-400" : "bg-amber-400 animate-pulse")} />
+                  <span>
+                    {anonymousSession
+                      ? `Anonymous ID: ${anonymousSession.display_id}`
+                      : sessionLoading
+                        ? 'Assigning ID…'
+                        : 'Session unavailable'}
+                  </span>
+                  {sessionError && (
+                    <button
+                      type="button"
+                      onClick={() => void initializeAnonymousSession()}
+                      className="ml-1 text-emerald-300 underline hover:text-emerald-200"
+                    >
+                      Retry
+                    </button>
+                  )}
                 </div>
               </div>
             </header>
 
-            <div className="absolute left-4 lg:left-8 top-24 bottom-16 w-[min(20rem,calc(100vw-2rem))] z-40 flex flex-col space-y-6 pointer-events-auto">
+            <div className="urban-layer-deck absolute left-4 lg:left-8 top-24 bottom-16 w-[min(20rem,calc(100vw-2rem))] z-40 flex flex-col space-y-6 pointer-events-auto">
+              <Suspense fallback={<div className="ui-panel text-xs text-white/55">Loading map controls…</div>}>
               {activeModule === 'reservoirs' ? (
                 <ReservoirControlPanel
                   summary={reservoirSummary}
@@ -2043,7 +2237,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
               ) : (
                 <>
               {/* Layer Deck */}
-              <div className="ui-panel flex flex-col space-y-6 border-white/5 overflow-y-auto max-h-[calc(100vh-8rem)] scrollbar-thin">
+              <div className="ui-panel urban-layer-panel flex flex-col space-y-6 border-white/5 overflow-y-auto max-h-[calc(100vh-8rem)] scrollbar-thin">
                 <div className="ui-panel-header">
                   <div className="flex items-center space-x-2">
                     <Layers className="ui-panel-icon" />
@@ -2052,13 +2246,18 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                   <span className="ui-status-badge ui-status-badge--emerald">Active</span>
                 </div>
 
-                <div className="grid grid-cols-1 gap-3">
+                <p className="rounded-xl border border-white/10 bg-white/[0.03] p-3 text-[9px] leading-relaxed text-white/55">
+                  Select a map point for location-specific readings, or use Regional Matrix to compare measurements across areas.
+                </p>
+
+                <div className="urban-layer-list grid grid-cols-1 gap-3">
                   {URBAN_LAYERS.map((layer) => (
                     <button
                       key={layer.id}
                       onClick={() => {
                         setActiveLayerId(layer.id);
                         setSelectedPoint(null);
+                        selectedLocationRequestKeyRef.current = null;
                         setClickedPoint(null);
                       }}
                       className={cn(
@@ -2095,25 +2294,29 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
               {/* Ingestion Deck removed */}
               </>
               )}
+              </Suspense>
             </div>
 
             {/* Right Analytics Deck */}
 
             <AnimatePresence>
               {isInspectorOpen && (
+                <Suspense fallback={<div className="urban-inspector-deck absolute right-4 top-24 p-4 text-xs text-white/55">Loading analysis panel…</div>}>
                 <motion.div
                   initial={{ opacity: 0, x: 28 }}
                   animate={{ opacity: 1, x: 0 }}
                   exit={{ opacity: 0, x: 28 }}
                   transition={{ duration: 0.28, ease: 'easeOut' }}
                   className={cn(
-                    "absolute top-24 bottom-24 z-40 flex flex-col space-y-6 pointer-events-auto",
+                    "urban-inspector-deck absolute top-24 bottom-24 z-40 flex flex-col space-y-6 pointer-events-auto",
                     "right-4 lg:right-8 w-[min(20rem,calc(100vw-2rem))]"
                   )}
                 >
               {activeModule === 'reservoirs' ? (
                 <ReservoirResultsPanel
                   selectedLake={reservoirSummary?.readings.find(r => r.reservoirName === selectedLakeName) || null}
+                  citywidePercentage={reservoirSummary?.overallUsefulStoragePercent ?? null}
+                  lastUpdated={reservoirSummary?.lastUpdated ?? null}
                   history={reservoirHistory}
                   overflowEvents={reservoirOverflows}
                   historyDays={reservoirHistoryDays}
@@ -2129,6 +2332,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                   isGeocoding={isGeocoding}
                   onClearLocation={() => {
                     setSelectedPoint(null);
+                    selectedLocationRequestKeyRef.current = null;
                     setClickedPoint(null);
                   }}
                 />
@@ -2141,11 +2345,12 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                   isGeocoding={isGeocoding}
                   onClearLocation={() => {
                     setSelectedPoint(null);
+                    selectedLocationRequestKeyRef.current = null;
                     setClickedPoint(null);
                   }}
                 />
               ) : (
-              <div className="ui-panel flex flex-col max-h-[calc(100vh-12rem)] overflow-y-auto pr-3 border-white/5 shadow-2xl">
+              <div className="ui-panel urban-inspector-panel flex flex-col max-h-[calc(100vh-12rem)] overflow-y-auto pr-3 border-white/5 shadow-2xl">
                 <div className="flex items-center justify-between mb-8">
                   <div className="flex items-center space-x-3">
                     <div className="w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.8)]" />
@@ -2153,7 +2358,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                   </div>
                   <div className="flex items-center space-x-2 glass px-3 py-1 rounded-full border-white/5">
                     <Zap className="w-3 h-3 text-emerald-400" />
-                    <span className="text-[8px] font-black text-emerald-400 uppercase tracking-widest">Live</span>
+                    <span className="text-[8px] font-black text-emerald-400 uppercase tracking-widest">Location-specific</span>
                   </div>
                 </div>
 
@@ -2165,6 +2370,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                         <button 
                           onClick={() => {
                             setSelectedPoint(null);
+                            selectedLocationRequestKeyRef.current = null;
                             setClickedPoint(null);
                           }}
                           className="p-1.5 hover:bg-white/5 rounded-lg transition-all"
@@ -2221,6 +2427,28 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                               )}
                             </div>
                           )}
+                          {trafficData && (
+                            <div className="border-t border-white/5 pt-2 text-[8px] leading-relaxed text-white/40">
+                              <p>
+                                {providerStatusLabel(trafficData.status, trafficData.is_mock) !== 'DEMO' && (
+                                  <>
+                                    <span className={cn(
+                                      "font-black uppercase",
+                                      providerStatusLabel(trafficData.status, trafficData.is_mock) === 'SOURCE'
+                                        ? "text-emerald-300"
+                                        : "text-rose-300",
+                                    )}>
+                                      {providerStatusLabel(trafficData.status, trafficData.is_mock)}
+                                    </span>
+                                    {' · '}
+                                  </>
+                                )}
+                                {trafficData.source}
+                              </p>
+                              {trafficData.observed_at && <p>Observed: {formatSourceTimestamp(trafficData.observed_at)}</p>}
+                              <p>Fetched: {formatSourceTimestamp(trafficData.fetched_at)}</p>
+                            </div>
+                          )}
                         </div>
 
                         {/* Air Quality (AQI) Card */}
@@ -2255,6 +2483,28 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                               </div>
                             </div>
                           )}
+                          {aqiData && (
+                            <div className="border-t border-white/5 pt-2 text-[8px] leading-relaxed text-white/40">
+                              <p>
+                                {providerStatusLabel(aqiData.status, aqiData.is_mock) !== 'DEMO' && (
+                                  <>
+                                    <span className={cn(
+                                      "font-black uppercase",
+                                      providerStatusLabel(aqiData.status, aqiData.is_mock) === 'SOURCE'
+                                        ? "text-emerald-300"
+                                        : "text-rose-300",
+                                    )}>
+                                      {providerStatusLabel(aqiData.status, aqiData.is_mock)}
+                                    </span>
+                                    {' · '}
+                                  </>
+                                )}
+                                {aqiData.source}
+                              </p>
+                              {aqiData.observed_at && <p>Observed: {formatSourceTimestamp(aqiData.observed_at)}</p>}
+                              <p>Fetched: {formatSourceTimestamp(aqiData.fetched_at)}</p>
+                            </div>
+                          )}
                         </div>
 
                         {/* Population Density Card */}
@@ -2269,7 +2519,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                             ) : staticError ? (
                               <span className="text-[8px] font-black text-rose-500 uppercase">Error</span>
                             ) : (
-                              <span className="text-xs font-black text-white">{staticLayersData?.population_density_2020?.toLocaleString()} / km²</span>
+                              <span className="text-xs font-black text-blue-200">{staticLayersData?.population_density_2020?.toLocaleString()} / km²</span>
                             )}
                           </div>
                           {isStaticLoading ? (
@@ -2278,7 +2528,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                             <p className="text-[10px] text-rose-400/80 leading-tight">Unavailable for this location</p>
                           ) : (
                             <p className="text-[9px] text-white/45 leading-tight">
-                              Zone: <span className="text-white/70 font-bold">{staticLayersData?.zone_name}</span> (2020 estimate)
+                              Seeded reference for nearest zone: <span className="text-white/70 font-bold">{staticLayersData?.zone_name}</span>; not a dated provider estimate.
                             </p>
                           )}
                         </div>
@@ -2295,7 +2545,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                             ) : staticError ? (
                               <span className="text-[8px] font-black text-rose-500 uppercase">Error</span>
                             ) : (
-                              <span className="text-xs font-black text-white">{staticLayersData?.annual_crime_rate_2025?.toFixed(1)}</span>
+                              <span className="text-xs font-black text-amber-200">{staticLayersData?.annual_crime_rate_2025?.toFixed(1)}</span>
                             )}
                           </div>
                           {isStaticLoading ? (
@@ -2304,7 +2554,7 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                             <p className="text-[10px] text-rose-400/80 leading-tight">Unavailable for this location</p>
                           ) : (
                             <p className="text-[9px] text-white/45 leading-tight">
-                              Reported Crimes: <span className="text-white/70 font-bold">{staticLayersData?.annual_crime_rate_2025?.toFixed(1)} incidents/10k pop</span> (2025 annual data)
+                              Seeded reference: <span className="text-white/70 font-bold">{staticLayersData?.annual_crime_rate_2025?.toFixed(1)} incidents/10k pop</span>; not an authoritative crime-data feed.
                             </p>
                           )}
                         </div>
@@ -2324,53 +2574,62 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
                     </>
                   ) : (
                     <>
-                      <h4 className="text-2xl font-black tracking-tighter text-white uppercase italic leading-none">{analytics.title}</h4>
-                      <div className="flex items-baseline space-x-2 mt-2">
-                        <p className="text-4xl font-black text-emerald-400 tracking-tighter">{analytics.metric.split(' ')[0]}</p>
-                        <p className="text-xs font-bold text-white/40 uppercase tracking-widest">{analytics.metric.split(' ').slice(1).join(' ')}</p>
-                      </div>
-                      <p className="text-[10px] text-white/30 mt-4 leading-relaxed">Click on a location on the map to view specific data</p>
+                      <h4 className="text-2xl font-black tracking-tighter text-white uppercase italic leading-none mt-2">
+                        {activeLayer.name}
+                      </h4>
+                      <p className="text-[10px] text-white/45 mt-4 leading-relaxed">
+                        Select a location on the map to view zone-level metrics.
+                      </p>
                     </>
                   )}
                 </div>
               </div>
               )}
                 </motion.div>
+                </Suspense>
               )}
             </AnimatePresence>
 
 
             {/* Bottom Status Rail */}
-            <footer className="absolute bottom-0 left-0 right-0 z-50 h-12 px-8 flex items-center justify-between pointer-events-none">
+            <footer className="urban-status-rail absolute bottom-0 left-0 right-0 z-50 h-12 px-8 flex items-center justify-between pointer-events-none">
               <div className="flex items-center space-x-6 pointer-events-auto">
                 <div className="flex items-center space-x-2">
                   <Cpu className="w-3 h-3 text-emerald-400" />
-                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40">CPU: 14%</span>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40">Map Data: Active</span>
                 </div>
                 <div className="flex items-center space-x-2">
                   <Maximize2 className="w-3 h-3 text-white/40" />
-                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40">LAT: 19.076</span>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40">Region: Mumbai samples</span>
                 </div>
                 <div className="flex items-center space-x-2">
                   <Settings className="w-3 h-3 text-white/40" />
-                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40">V: 2.4.0-PRO</span>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-white/40">Layer: {activeLayer.name}</span>
                 </div>
               </div>
 
               <div className="glass rounded-full px-6 py-1 flex items-center space-x-8 pointer-events-auto border-white/5">
                 <div className="flex items-center space-x-2">
                   <div className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400">Network: Secure</span>
+                  <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400">
+                    Transport: {window.location.protocol === 'https:' ? 'HTTPS' : 'HTTP'}
+                  </span>
                 </div>
                 <div className="flex items-center space-x-2">
-                  <div className="w-2 h-2 rounded-full bg-blue-500" />
-                  <span className="text-[9px] font-black uppercase tracking-widest text-blue-400">Sync: Active</span>
+                  <div className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span className="text-[9px] font-black uppercase tracking-widest text-emerald-300 font-mono">
+                    {anonymousSession
+                      ? `Anonymous ID: ${anonymousSession.display_id}`
+                      : sessionLoading
+                        ? 'Session: Assigning…'
+                        : 'Session: Unavailable'}
+                  </span>
                 </div>
               </div>
             </footer>
 
             {/* Floating Legend (Minimal) */}
-            <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-40 glass rounded-full px-8 py-3 flex items-center space-x-8 border-white/5 pointer-events-auto">
+            <div className="urban-map-legend absolute bottom-[7.5rem] left-1/2 -translate-x-1/2 z-40 glass rounded-full px-8 py-3 flex items-center space-x-8 border-white/5 pointer-events-auto">
               <div className="flex items-center space-x-3">
                 <div className="w-3 h-3 rounded-full bg-[#ef4444] shadow-[0_0_10px_rgba(239,68,68,0.5)]" />
                 <span className="text-[9px] font-black uppercase tracking-widest text-white/60">Critical</span>
@@ -2387,6 +2646,119 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
           </motion.div>
         )}
       </AnimatePresence>
+
+      <nav className={cn("urban-quick-actions", view === 'map' && "urban-quick-actions--map")} aria-label="Quick navigation">
+        <button
+          type="button"
+          onClick={() => navigateToView('map', 'urban')}
+          className="urban-mobile-only-action urban-quick-action glass"
+          aria-label="Open map"
+        >
+          <Layers className="h-4 w-4" />
+          <span>Map</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigateToView('categories')}
+          className="urban-mobile-only-action urban-quick-action glass"
+          aria-label="Open all modules"
+        >
+          <Database className="h-4 w-4" />
+          <span>Modules</span>
+        </button>
+        <button
+          type="button"
+          onClick={openReports}
+          className="urban-quick-action urban-reports-action glass rounded-2xl px-4 py-2.5 border-violet-400/30 shadow-2xl hover:bg-violet-500/10 transition-all text-left shrink-0"
+        >
+          <span className="urban-quick-action-content">
+            <FileText className="h-3.5 w-3.5 text-violet-300" />
+            <span>Reports</span>
+          </span>
+          <p>Analytics &amp; PDF</p>
+        </button>
+        <button
+          type="button"
+          onClick={openSavedLocations}
+          className="urban-quick-action urban-saved-action glass rounded-2xl px-4 py-2.5 border-sky-400/30 shadow-2xl hover:bg-sky-500/10 transition-all text-left shrink-0"
+        >
+          <span className="urban-quick-action-content">
+            <MapPin className="h-3.5 w-3.5 text-sky-300" />
+            <span>Saved Places</span>
+            {savedLocationsUnreadCount > 0 && (
+              <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[8px] font-black text-white">{savedLocationsUnreadCount}</span>
+            )}
+          </span>
+          <p>Personal alerts</p>
+        </button>
+        <button
+          type="button"
+          onClick={() => setIsUrbanPulseOpen(true)}
+          className="urban-quick-action urban-pulse-action glass rounded-2xl px-4 py-2.5 border-emerald-400/30 shadow-2xl hover:bg-emerald-500/10 transition-all text-left shrink-0"
+        >
+          <span className="urban-quick-action-content">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span>UrbanPulse</span>
+          </span>
+          <p>Public civic reports</p>
+        </button>
+      </nav>
+
+      <UrbanPulsePanel
+        open={isUrbanPulseOpen}
+        onClose={() => setIsUrbanPulseOpen(false)}
+        initialLocation={urbanPulseLocation}
+        onLocationChange={setUrbanPulseLocation}
+        onRequestMapPick={() => {
+          setIsUrbanPulseOpen(false);
+          setIsUrbanPulseLocationPickMode(true);
+          navigateToView('map', 'urban');
+        }}
+        onFocusReport={focusUrbanPulseReport}
+        onReportsChange={setUrbanPulseReports}
+        sessionDisplayId={anonymousSession?.display_id ?? null}
+        sessionLoading={sessionLoading}
+        sessionError={sessionError}
+        onRetrySession={() => void initializeAnonymousSession()}
+      />
+      <div className="session-mobile-pill glass" role="status">
+        {anonymousSession ? `ID: ${anonymousSession.display_id}` : sessionLoading ? 'Assigning ID…' : 'ID unavailable'}
+      </div>
+      <SavedLocationsPanel
+        open={isSavedLocationsOpen}
+        onClose={() => {
+          setIsSavedLocationsOpen(false);
+          setIsSavedLocationPickMode(false);
+        }}
+        onRequestMapPick={() => {
+          setIsSavedLocationsOpen(false);
+          setIsSavedLocationPickMode(true);
+          navigateToView('map', 'urban');
+        }}
+        selectedPoint={savedLocationSelectedPoint}
+        onSelectedPointConsumed={() => setSavedLocationSelectedPoint(null)}
+        onUnreadCountChange={setSavedLocationsUnreadCount}
+        onFocusLocation={(point) => setSavedLocationMapFocus(point)}
+      />
+      {isReportsOpen && (
+        <Suspense fallback={<div className="fixed inset-0 z-[95] bg-black/70" aria-label="Loading reports" />}>
+          <ReportsPanel
+            open
+            onClose={() => {
+              setIsReportsOpen(false);
+              setIsReportMapPickMode(false);
+            }}
+            availableAreas={regionalAreas}
+            mapPoint={reportMapPoint}
+            onRequestMapPick={() => {
+              setIsReportsOpen(false);
+              setIsReportMapPickMode(true);
+              navigateToView('map', activeModule);
+            }}
+            onMapPointConsumed={() => setReportMapPoint(null)}
+          />
+        </Suspense>
+      )}
 
       <style dangerouslySetInnerHTML={{ __html: `
         .leaflet-container {
@@ -2414,8 +2786,6 @@ RECOMMENDATION: Implement integrated smart city response system coordinating tra
           box-shadow: 0 0 10px rgba(16,185,129,0.5);
         }
       `}} />
-      
-      <ReportModal />
     </div>
   );
 }

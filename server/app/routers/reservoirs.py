@@ -1,15 +1,18 @@
 from datetime import date, datetime, timedelta
+import time
 from typing import Literal
 from zoneinfo import ZoneInfo
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from .. import db
 from ..config import settings
 from ..services.reservoir_service import get_latest_reservoir_snapshot, refresh_reservoir_snapshot
+from ..security import enforce_rate_limit
 
 router = APIRouter(prefix="/api/reservoirs", tags=["reservoirs"])
+_last_manual_refresh_at = 0.0
 
 
 class ReservoirReadingResponse(BaseModel):
@@ -106,7 +109,7 @@ async def get_reservoir_history(
                 """
                 SELECT date, percent_stock, content_ml, rainfall_mm_24hr
                 FROM reservoir_readings
-                WHERE lake_name = ? AND date >= ?
+                WHERE lake_name = ? AND date >= ? AND source_url <> ''
                 ORDER BY date ASC
                 """,
                 (lake, start_date)
@@ -122,7 +125,7 @@ async def get_reservoir_history(
                     ROUND(SUM(r.rainfall_mm_24hr), 1) as rainfall_mm_24hr
                 FROM reservoir_readings r
                 JOIN lakes l ON r.lake_name = l.lake_name
-                WHERE r.date >= ?
+                WHERE r.date >= ? AND r.source_url <> ''
                 GROUP BY r.date
                 ORDER BY r.date ASC
                 """,
@@ -179,10 +182,31 @@ async def get_overflow_events(
 
 
 @router.post("/scrape")
-async def trigger_manual_scrape() -> dict:
+async def trigger_manual_scrape(request: Request) -> dict:
+    global _last_manual_refresh_at
+    enforce_rate_limit(
+        request,
+        "reservoir_manual",
+        settings.RATE_LIMIT_RESERVOIR_MANUAL_PER_MINUTE,
+        60,
+    )
+    now = time.monotonic()
+    cooldown = max(1, settings.RESERVOIR_MANUAL_REFRESH_COOLDOWN_SECONDS)
+    if now - _last_manual_refresh_at < cooldown:
+        retry_after = max(1, int(cooldown - (now - _last_manual_refresh_at)))
+        raise HTTPException(
+            status_code=429,
+            detail=f"Manual reservoir refresh is rate limited. Try again in {retry_after} seconds.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    _last_manual_refresh_at = now
     snapshot = await refresh_reservoir_snapshot()
-    if snapshot.get("sourceStatus") != "live":
+    source_status = snapshot.get("sourceStatus")
+    if source_status == "unavailable":
         raise HTTPException(status_code=502, detail=snapshot.get("error", "Live BMC reservoir data unavailable."))
-    return {"status": "ok", "message": "Latest BMC reservoir report retrieved.", "data": snapshot}
-
-
+    message = (
+        "No new scrape was started; serving the available cached reservoir snapshot."
+        if source_status == "cached"
+        else "Latest BMC reservoir report retrieved."
+    )
+    return {"status": source_status, "message": message, "data": snapshot}

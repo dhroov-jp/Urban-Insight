@@ -3,6 +3,7 @@
 // The base URL is proxied through Vite (see vite.config.ts `server.proxy`)
 // so this hits `/api/...` in dev and prod alike; no API keys are ever
 // exposed client-side (Sentinel Hub credentials live only in server/.env).
+import { ApiRequestError, apiUrl, requestJson } from './apiClient';
 
 export interface DateRangeOptions {
   lookback_days?: number;
@@ -45,8 +46,6 @@ export interface ConstructionCheckOptions {
   forceRefresh?: boolean;
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-
 export class ConstructionApiError extends Error {
   status?: number;
   constructor(message: string, status?: number) {
@@ -59,33 +58,28 @@ export class ConstructionApiError extends Error {
 // aoi: GeoJSON Polygon geometry (from leaflet-draw), or a [minLon, minLat, maxLon, maxLat] bbox
 export async function checkConstructionActivity(
   aoi: GeoJSON.Polygon | [number, number, number, number],
-  options: ConstructionCheckOptions = {}
+  options: ConstructionCheckOptions = {},
+  signal?: AbortSignal,
 ): Promise<ConstructionCheckResponse> {
   try {
-    const res = await fetch(`${API_BASE}/api/construction/check`, {
+    return await requestJson<ConstructionCheckResponse>('/api/construction/check', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal,
       body: JSON.stringify({
         aoi,
         date_range: options.dateRange,
         ndbi_change_threshold: options.ndbiChangeThreshold,
         force_refresh: options.forceRefresh ?? false,
       }),
-    });
-
-    if (!res.ok) {
-      const detail = await res.json().catch(() => null);
-      throw new ConstructionApiError(
-        detail?.detail || `Construction check failed (${res.status})`,
-        res.status
-      );
-    }
-
-    return await res.json();
+    }, { timeoutMs: 120_000 });
   } catch (error) {
     if (error instanceof ConstructionApiError) throw error;
-    console.error('Construction activity check error:', error);
-    throw new ConstructionApiError('Could not reach the construction monitoring service.');
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    throw new ConstructionApiError(
+      error instanceof Error ? error.message : 'Could not reach the construction monitoring service.',
+      error instanceof ApiRequestError ? error.status : undefined,
+    );
   }
 }
 
@@ -94,5 +88,5 @@ export async function checkConstructionActivity(
 export function resolveThumbnailUrl(path?: string): string | undefined {
   if (!path) return undefined;
   if (path.startsWith('http')) return path;
-  return `${API_BASE}${path}`;
+  return apiUrl(path);
 }

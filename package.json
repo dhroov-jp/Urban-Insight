@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "urbaninsight",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/lib/apiClient.test.ts src/lib/urbanPulseApi.test.ts src/lib/regionalMatrix.test.ts src/lib/savedLocationsApi.test.ts src/lib/reportsApi.test.ts"
   },
   "dependencies": {
     "@google/genai": "^1.29.0",

@@ -1,3 +1,5 @@
+import { requestJson } from '../lib/apiClient';
+
 export type ReservoirSourceStatus = 'live' | 'cached' | 'unavailable';
 
 export interface ReservoirReading {
@@ -44,33 +46,24 @@ export interface OverflowEvent {
   overflow_date: string;
 }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, options);
-  if (!response.ok) {
-    const error = await response.json().catch(() => null);
-    throw new Error(error?.detail || `Reservoir request failed: ${response.statusText}`);
-  }
-  return response.json() as Promise<T>;
+export function fetchLatestReservoirData(signal?: AbortSignal): Promise<ReservoirSummary> {
+  return requestJson<ReservoirSummary>('/api/reservoirs/current', { signal });
 }
 
-export function fetchLatestReservoirData(): Promise<ReservoirSummary> {
-  return request<ReservoirSummary>('/api/reservoirs/current');
-}
-
-export function fetchReservoirHistory(lake?: string, days = 90): Promise<HistoricalReading[]> {
+export function fetchReservoirHistory(lake?: string, days = 90, signal?: AbortSignal): Promise<HistoricalReading[]> {
   const url = lake
     ? `/api/reservoirs/history?lake=${encodeURIComponent(lake)}&days=${days}`
     : `/api/reservoirs/history?days=${days}`;
-  return request<HistoricalReading[]>(url);
+  return requestJson<HistoricalReading[]>(url, { signal });
 }
 
-export function fetchOverflowEvents(lake?: string): Promise<OverflowEvent[]> {
+export function fetchOverflowEvents(lake?: string, signal?: AbortSignal): Promise<OverflowEvent[]> {
   const url = lake
     ? `/api/reservoirs/overflow-events?lake=${encodeURIComponent(lake)}`
     : '/api/reservoirs/overflow-events';
-  return request<OverflowEvent[]>(url);
+  return requestJson<OverflowEvent[]>(url, { signal });
 }
 
-export function refreshReservoirData(): Promise<{ status: string; message: string; data: ReservoirSummary }> {
-  return request('/api/reservoirs/scrape', { method: 'POST' });
+export function refreshReservoirData(signal?: AbortSignal): Promise<{ status: string; message: string; data: ReservoirSummary }> {
+  return requestJson('/api/reservoirs/scrape', { method: 'POST', signal }, { timeoutMs: 90_000 });
 }

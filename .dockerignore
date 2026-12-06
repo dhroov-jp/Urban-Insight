@@ -1,0 +1,17 @@
+.git
+.github
+node_modules
+dist
+coverage
+.venv
+server/.venv
+.env
+.env.*
+!.env.example
+deploy.env
+server/.env
+server/.env.*
+server/data/cache.db*
+server/data/thumbnails/*
+!server/data/thumbnails/.gitkeep
+*.log

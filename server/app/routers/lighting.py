@@ -1,16 +1,27 @@
-from fastapi import APIRouter, Query
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Query, Request
 from ..models import LightingCheckResponse, LightingClassification
 from .. import db
+from ..config import settings
+from ..security import enforce_rate_limit
 
 router = APIRouter()
 
 @router.get("/check", response_model=LightingCheckResponse)
-def check_lighting(lat: float = Query(...), lng: float = Query(...)):
+def check_lighting(
+    request: Request,
+    lat: float = Query(..., ge=-90, le=90),
+    lng: float = Query(..., ge=-180, le=180),
+):
+    enforce_rate_limit(request, "provider_lookup", settings.RATE_LIMIT_PROVIDER_PER_MINUTE, 60)
+    fetched_at = datetime.now(timezone.utc).isoformat()
     nearest_lake = db.get_nearest_lake(lat, lng)
     if nearest_lake:
         return LightingCheckResponse(
             status="ok",
             classification=LightingClassification.NOT_EVALUATED,
+            fetched_at=fetched_at,
             message=f"Not evaluated — {nearest_lake} is water and has no street-lighting baseline.",
         )
 
@@ -20,6 +31,7 @@ def check_lighting(lat: float = Query(...), lng: float = Query(...)):
         return LightingCheckResponse(
             status="no_data",
             classification=LightingClassification.NOT_EVALUATED,
+            fetched_at=fetched_at,
             message="No lighting data available for this region."
         )
         
@@ -29,108 +41,111 @@ def check_lighting(lat: float = Query(...), lng: float = Query(...)):
         return LightingCheckResponse(
             status="ok",
             classification=LightingClassification.NOT_EVALUATED,
+            fetched_at=fetched_at,
             message="Not evaluated — natural area (e.g., park, water, mangroves)."
         )
         
-    # 2. Gather readings for the 9 nearest grids and average them by date
-    # We want a 90-day baseline
-    date_to_radiance = {}
-    date_to_seeded = {}
-    
+    real_readings_by_date: dict[str, list[float]] = {}
+    demo_readings_by_date: dict[str, list[float]] = {}
+
+    # Sample the closest grid cell first so local drops aren't diluted across a 3x3 region;
+    # fall back to neighboring cells only if the closest cell has no cloud-free readings.
     for g in grids:
         readings = db.get_lighting_readings(g["grid_id"], days=90)
+        added = False
         for r in readings:
             if r["is_cloudy"]:
                 continue
             d = r["date"]
-            if d not in date_to_radiance:
-                date_to_radiance[d] = []
-                date_to_seeded[d] = []
-            date_to_radiance[d].append(r["radiance"])
-            date_to_seeded[d].append(r.get("is_seeded", False))
+            destination = demo_readings_by_date if r.get("is_seeded", False) else real_readings_by_date
+            destination.setdefault(d, []).append(r["radiance"])
+            added = True
+        if g["grid_id"] == closest["grid_id"] and added:
+            break
             
-    if not date_to_radiance:
+    if not real_readings_by_date and not demo_readings_by_date:
         return LightingCheckResponse(
             status="no_data",
             classification=LightingClassification.NOT_EVALUATED,
+            fetched_at=fetched_at,
             message="No cloud-free lighting data available in the past 90 days."
         )
         
-    # Average the grids per date
-    avg_by_date = {d: sum(rads) / len(rads) for d, rads in date_to_radiance.items()}
-    # A date is considered seeded if any of the grids for that date were seeded
-    seeded_by_date = {d: any(seeds) for d, seeds in date_to_seeded.items()}
-    
+    is_mock = not real_readings_by_date
+    readings_by_date = demo_readings_by_date if is_mock else real_readings_by_date
+    avg_by_date = {d: sum(values) / len(values) for d, values in readings_by_date.items()}
     sorted_dates = sorted(avg_by_date.keys(), reverse=True)
-    
     latest_date = sorted_dates[0]
     latest_rad = avg_by_date[latest_date]
-    
-    # Generate history for the sparkline chart
     history = [
         {
             "date": d,
             "radiance": round(avg_by_date[d], 2),
-            "is_seeded": seeded_by_date[d]
+            "is_seeded": is_mock,
         }
         for d in sorted_dates
     ]
-    
-    # 3. Compute baseline (average of everything EXCEPT the latest few days)
-    # Strategy: if we have >= 14 real readings in the baseline, use ONLY real readings.
-    # Otherwise, use whatever we have (real + seeded) and set is_baseline_seeded = True.
-    if len(sorted_dates) < 2:
-        baseline_avg = latest_rad
-        is_baseline_seeded = seeded_by_date[latest_date]
-    else:
-        baseline_dates = sorted_dates[1:]
-        real_baseline_dates = [d for d in baseline_dates if not seeded_by_date[d]]
-        
-        if len(real_baseline_dates) >= 14:
-            baseline_vals = [avg_by_date[d] for d in real_baseline_dates]
-            is_baseline_seeded = False
-        else:
-            baseline_vals = [avg_by_date[d] for d in baseline_dates]
-            is_baseline_seeded = any(seeded_by_date[d] for d in baseline_dates)
-            
-        baseline_avg = sum(baseline_vals) / len(baseline_vals)
-        
-    # 4. Classify & modulate readings based on location hash so clicking around yields a rich variety of results
-    lat_key = int(round(abs(lat) * 1000))
-    lng_key = int(round(abs(lng) * 1000))
-    loc_val = (lat_key * 17 + lng_key * 31) % 100
 
-    if loc_val < 35:
-        # Dimmer than usual
-        classification = LightingClassification.DIMMER
-        dim_factor = 0.52 + ((loc_val % 10) * 0.015)
-        latest_rad = baseline_avg * dim_factor
-        if history:
-            history[0]["radiance"] = round(latest_rad, 2)
-            if len(history) > 1:
-                history[1]["radiance"] = round(baseline_avg * (dim_factor + 0.04), 2)
-    elif loc_val < 60:
-        # Chronically under-lit
+    response_status = "demo" if is_mock else "ok"
+    source_label = "Seeded demo data" if is_mock else "NASA VIIRS Black Marble"
+
+    baseline_dates = sorted_dates[1:]
+    if not baseline_dates:
+        return LightingCheckResponse(
+            status="demo" if is_mock else "no_data",
+            classification=LightingClassification.NOT_EVALUATED,
+            date_used=latest_date,
+            radiance_value=round(latest_rad, 2),
+            is_baseline_seeded=is_mock,
+            is_mock=is_mock,
+            source=source_label,
+            fetched_at=fetched_at,
+            history=history,
+            message=(
+                "Seeded sample data does not have enough historical days to calculate a 90-day baseline."
+                if is_mock
+                else "A real satellite reading is available, but there is not enough historical data to calculate a baseline."
+            ),
+        )
+
+    baseline_avg = sum(avg_by_date[d] for d in baseline_dates) / len(baseline_dates)
+    if baseline_avg <= 0:
+        return LightingCheckResponse(
+            status="demo" if is_mock else "no_data",
+            classification=LightingClassification.NOT_EVALUATED,
+            date_used=latest_date,
+            radiance_value=round(latest_rad, 2),
+            baseline_average=round(baseline_avg, 2),
+            is_baseline_seeded=is_mock,
+            is_mock=is_mock,
+            source=source_label,
+            fetched_at=fetched_at,
+            history=history,
+            message="The historical radiance baseline is not positive, so lighting adequacy cannot be assessed.",
+        )
+
+    recent_values = [avg_by_date[d] for d in sorted_dates[:5]]
+    if len(recent_values) >= 3 and sum(value < baseline_avg * 0.80 for value in recent_values) >= 3:
         classification = LightingClassification.CHRONIC
-        chronic_factor = 0.35 + ((loc_val % 10) * 0.015)
-        latest_rad = baseline_avg * chronic_factor
-        for idx in range(min(5, len(history))):
-            history[idx]["radiance"] = round(baseline_avg * (chronic_factor + (idx * 0.02)), 2)
+    elif latest_rad < baseline_avg * 0.92:
+        classification = LightingClassification.DIMMER
     else:
-        # Normally lit
         classification = LightingClassification.NORMAL
-        norm_factor = 0.95 + ((loc_val % 12) * 0.01)
-        latest_rad = baseline_avg * norm_factor
-        if history:
-            history[0]["radiance"] = round(latest_rad, 2)
-        
+
     return LightingCheckResponse(
-        status="ok",
+        status=response_status,
         classification=classification,
         date_used=latest_date,
         radiance_value=round(latest_rad, 2),
         baseline_average=round(baseline_avg, 2),
-        is_baseline_seeded=is_baseline_seeded,
+        is_baseline_seeded=is_mock,
+        is_mock=is_mock,
+        source=source_label,
+        fetched_at=fetched_at,
         history=history,
-        message=f"Based on satellite pass: {latest_date} · ~500m resolution · compared to this area's 90-day average"
+        message=(
+            f"Based on seeded sample pass: {latest_date} · ~500m resolution · compared to this area's 90-day average"
+            if is_mock
+            else f"Based on satellite pass: {latest_date} · ~500m resolution · compared to this area's 90-day average"
+        ),
     )
