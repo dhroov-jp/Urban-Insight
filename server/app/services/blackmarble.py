@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 _EARTHDATA_TOKEN_URL = "https://urs.earthdata.nasa.gov/api/users/token"
 _EARTHDATA_TOKENS_LIST_URL = "https://urs.earthdata.nasa.gov/api/users/tokens"
 
-
 def _get_earthdata_token() -> str | None:
     token = (settings.BLACKMARBLE_TOKEN or os.getenv("BLACKMARBLE_TOKEN") or "").strip()
     if token:
@@ -59,16 +58,14 @@ def _get_earthdata_token() -> str | None:
             )
         else:
             logger.warning("Earthdata token request failed status=%s", response.status_code)
-    except Exception as exc:  # pragma: no cover - runtime network path
+    except Exception as exc:
         logger.warning("Earthdata token generation failed error_type=%s", type(exc).__name__)
 
     return None
 
-
 def _build_mumbai_bbox() -> gpd.GeoDataFrame:
     polygon = box(72.8, 18.9, 73.0, 19.3)
     return gpd.GeoDataFrame({"id": [1]}, geometry=[polygon], crs="EPSG:4326")
-
 
 def _get_mumbai_grid_points() -> list[tuple[float, float]]:
     lats = [19.02, 19.08, 19.14, 19.20, 19.26]
@@ -80,7 +77,6 @@ def _get_mumbai_grid_points() -> list[tuple[float, float]]:
                 continue
             points.append((round(lat, 4), round(lng, 4)))
     return points
-
 
 def _store_real_lighting_data(date_values: dict[str, dict[str, float]]) -> None:
     rows: list[tuple[str, float, float, str]] = []
@@ -115,7 +111,6 @@ def _store_real_lighting_data(date_values: dict[str, dict[str, float]]) -> None:
                 """,
                 readings,
             )
-
 
 def _fetch_real_lighting_values() -> dict[str, dict[str, float]]:
     token = _get_earthdata_token()
@@ -174,12 +169,7 @@ def _fetch_real_lighting_values() -> dict[str, dict[str, float]]:
         logger.warning("Real Black Marble fetch failed error_type=%s", type(exc).__name__)
         return {}
 
-
 async def fetch_and_process_latest_lighting():
-    """
-    Attempts a real NASA Black Marble fetch using Earthdata credentials. Seeded
-    data is retained as demo-only data when real observations are unavailable.
-    """
     logger.info("Starting nightly Black Marble (VNP46A2) fetch...")
 
     today = date.today()
@@ -215,11 +205,10 @@ def _seed_mock_grids_if_empty(date_str: str, replace_seeded: bool = False):
         for lng_idx, lng in enumerate(lngs):
             grid_id = f"g_{lat:.3f}_{lng:.3f}"
             
-            # Natural areas (SGNP in north, some coastal water)
             if lat > 19.18 and lng > 72.88:
                 lu = "natural"
             elif lng < 72.82:
-                lu = "natural" # water
+                lu = "natural"
             else:
                 lu = "residential" if (lat_idx + lng_idx) % 2 == 0 else "road"
                 
@@ -241,10 +230,8 @@ def _seed_mock_grids_if_empty(date_str: str, replace_seeded: bool = False):
                 if i < 6 and is_chronic:
                     rad = base * random.uniform(0.55, 0.72)
                     
-                # is_seeded = True
                 reading_rows.append((grid_id, d, max(0.1, rad), is_cloudy, True))
                 
-    # Batch insert
     with db._cursor() as conn:
         conn.executemany(
             "INSERT OR IGNORE INTO lighting_grids (grid_id, latitude, longitude, land_use_class) VALUES (?, ?, ?, ?)",

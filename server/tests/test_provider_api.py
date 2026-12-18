@@ -9,7 +9,6 @@ from server.app.config import settings
 from server.app.routers import lighting, urban
 from support import TOMTOM_SUCCESS_RESPONSE, WAQI_SUCCESS_RESPONSE
 
-
 class FakeProviderResponse:
     def __init__(self, payload=None, status_code=200):
         self.payload = payload
@@ -17,7 +16,6 @@ class FakeProviderResponse:
 
     def json(self):
         return self.payload
-
 
 class FakeProviderClient:
     def __init__(self, response=None, error=None):
@@ -34,7 +32,6 @@ class FakeProviderClient:
         if self.error:
             raise self.error
         return self.response
-
 
 class UrbanProviderAPITests(unittest.TestCase):
     @classmethod
@@ -95,7 +92,6 @@ class UrbanProviderAPITests(unittest.TestCase):
         self.assertNotIn("provider details", traffic["message"])
         self.assertEqual(aqi["status"], "error")
         self.assertFalse(aqi["is_mock"])
-
 
 class LightingBaselineTests(unittest.TestCase):
     @classmethod
@@ -183,7 +179,6 @@ class LightingBaselineTests(unittest.TestCase):
         self.assertFalse(traffic["is_mock"])
         self.assertEqual(aqi["status"], "error")
         self.assertFalse(aqi["is_mock"])
-
 
 class LightingBaselineTests(unittest.TestCase):
     @classmethod

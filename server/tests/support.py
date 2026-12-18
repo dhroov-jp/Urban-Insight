@@ -1,9 +1,6 @@
-"""Reusable deterministic fixtures for backend tests; no production data or secrets."""
-
 from datetime import datetime, timezone
 
 from server.app.services.reservoir_service import RESERVOIR_NAMES
-
 
 VALID_COORDINATES = {"latitude": 19.076, "longitude": 72.8777}
 INVALID_COORDINATES = {"latitude": 91, "longitude": 181}
@@ -28,7 +25,6 @@ INVALID_GEOJSON = {
     ]],
 }
 
-
 def valid_urbanpulse_report_payload() -> dict:
     return {
         "title": "Blocked crossing",
@@ -36,7 +32,6 @@ def valid_urbanpulse_report_payload() -> dict:
         "description": "A damaged crossing needs attention from the city.",
         **VALID_COORDINATES,
     }
-
 
 def sample_reservoir_snapshot(fetched_at: datetime | None = None) -> dict:
     fetched_at = fetched_at or datetime.now(timezone.utc)
@@ -58,7 +53,6 @@ def sample_reservoir_snapshot(fetched_at: datetime | None = None) -> dict:
         "fetchedAt": fetched_at.isoformat(),
         "readings": readings,
     }
-
 
 TOMTOM_SUCCESS_RESPONSE = {
     "flowSegmentData": {

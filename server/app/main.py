@@ -23,7 +23,6 @@ from .services.http_client import close_shared_client, open_shared_client
 configure_logging()
 logger = logging.getLogger("urbaninsight.api")
 
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await open_shared_client()
@@ -33,7 +32,6 @@ async def lifespan(_app: FastAPI):
     finally:
         shutdown_scheduler()
         await close_shared_client()
-
 
 app = FastAPI(
     title="UrbanInsight — Urban Operations & Water Security API",
@@ -49,7 +47,6 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "X-Request-ID", "X-UrbanInsight-Session-ID"],
 )
-
 
 @app.middleware("http")
 async def operational_middleware(request: Request, call_next):
@@ -86,7 +83,6 @@ async def operational_middleware(request: Request, call_next):
     )
     return response
 
-
 @app.exception_handler(RequestValidationError)
 async def request_validation_error(request: Request, exc: RequestValidationError):
     errors = [
@@ -100,7 +96,6 @@ async def request_validation_error(request: Request, exc: RequestValidationError
         len(errors),
     )
     return JSONResponse(status_code=422, content={"detail": errors})
-
 
 @app.exception_handler(StarletteHTTPException)
 async def safe_http_error(request: Request, exc: StarletteHTTPException):
@@ -136,12 +131,10 @@ app.include_router(saved_locations.router)
 app.include_router(reports.router)
 app.include_router(sessions.router)
 
-
 @app.get("/health")
 @app.get("/api/health")
 def health():
     return {"status": "ok"}
-
 
 @app.get("/ready")
 @app.get("/api/ready")

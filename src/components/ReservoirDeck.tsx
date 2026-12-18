@@ -1,5 +1,4 @@
-import { useState, useMemo } from 'react';
-import { motion } from 'motion/react';
+import { useMemo } from 'react';
 import {
   Droplet,
   Clock,
@@ -8,7 +7,6 @@ import {
   AlertTriangle,
   X,
   TrendingUp,
-  Flame,
   CheckCircle,
   HelpCircle,
 } from 'lucide-react';
@@ -22,12 +20,11 @@ import {
   ResponsiveContainer,
 } from 'recharts';
 import { cn } from '../lib/utils';
-import type { ReservoirSummary, LakeReading, HistoricalReading, OverflowEvent } from '../lib/reservoirApi';
+import type { ReservoirSummary, LakeReading, HistoricalReading } from '../lib/reservoirApi';
 import { IconButton, Panel, PanelHeader } from './ui';
 import { formatDate, formatDateTime } from '../lib/date';
 import { reservoirStatusLabel } from '../lib/dataStatus';
 
-// Get stock health color class
 export function getStockColorClass(percent: number) {
   if (percent >= 90) return 'text-emerald-400';
   if (percent >= 70) return 'text-amber-400';
@@ -45,8 +42,6 @@ export function getStockGlowClass(percent: number) {
   if (percent >= 70) return 'shadow-[0_0_20px_rgba(245,158,11,0.3)]';
   return 'shadow-[0_0_20px_rgba(244,63,94,0.4)]';
 }
-
-// ---------- Left deck: Summary statistics + lake selectors ----------
 
 interface ReservoirControlPanelProps {
   summary: ReservoirSummary | null;
@@ -110,7 +105,6 @@ export function ReservoirControlPanel({
     readings,
   } = summary;
 
-  // Freshness status
   const isFresh = summary.sourceStatus === 'live';
   const sourceStatus = reservoirStatusLabel(summary.sourceStatus);
   const updatedLabel = lastUpdated ? `${formatDateTime(lastUpdated).replace(' ', ' · ')} IST` : '—';
@@ -119,7 +113,6 @@ export function ReservoirControlPanel({
     <Panel className="flex flex-col space-y-5 border-white/5 overflow-y-auto max-h-[calc(100vh-12rem)] scrollbar-thin">
       <PanelHeader icon={Droplet} title="Water Reservoir Tracker" status={sourceStatus} statusTone={isFresh ? 'emerald' : 'amber'} />
 
-      {/* Freshness Status Banner (non-alarming style) */}
       <div className={cn(
         "glass rounded-2xl p-3 border border-white/5 flex items-center space-x-3 transition-colors",
         isFresh ? "bg-emerald-500/5 border-emerald-500/10" : "bg-amber-500/5 border-amber-500/10"
@@ -135,7 +128,6 @@ export function ReservoirControlPanel({
         </div>
       </div>
 
-      {/* Citywide Summary Metrics */}
       <div className="grid grid-cols-2 gap-4">
         <div className="ui-card relative overflow-hidden">
           <div className="absolute top-2 right-2 opacity-10">
@@ -167,7 +159,6 @@ export function ReservoirControlPanel({
         </div>
       </div>
 
-      {/* 7 Water Supply Lakes List */}
       <div className="space-y-3">
         <h3 className="text-[9px] font-black uppercase tracking-[0.2em] text-white/40">
           Supply Reservoirs
@@ -202,7 +193,6 @@ export function ReservoirControlPanel({
                   </span>
                 </div>
 
-                {/* Progress bar */}
                 <div className="w-full bg-white/5 h-1.5 rounded-full overflow-hidden mb-1">
                   <div
                     className={cn("h-full rounded-full transition-all duration-500", getStockBgClass(lake.percentage))}
@@ -227,7 +217,6 @@ export function ReservoirControlPanel({
         </div>
       </div>
 
-      {/* Manual Trigger / Admin Box */}
       <div className="pt-4 border-t border-white/5 flex flex-col space-y-3">
         <div className="flex items-center justify-between text-[9px] font-black uppercase tracking-[0.2em] text-white/40">
           <span>Scraper Actions</span>
@@ -275,14 +264,11 @@ export function ReservoirControlPanel({
   );
 }
 
-// ---------- Right deck: Historical Area Chart + Overflow comparison ----------
-
 interface ReservoirResultsPanelProps {
   selectedLake: LakeReading | null;
   citywidePercentage?: number | null;
   lastUpdated?: string | null;
   history: HistoricalReading[];
-  overflowEvents?: OverflowEvent[];
   historyDays: number;
   setHistoryDays: (days: number) => void;
   isLoadingHistory: boolean;
@@ -445,7 +431,6 @@ export function ReservoirResultsPanel({
 
   return (
     <Panel className="flex flex-col h-full border-white/5 shadow-2xl relative overflow-y-auto max-h-[calc(100vh-12rem)] scrollbar-thin">
-      {/* 1. Lake Detail Panel State */}
       {selectedLake ? (
         <div className="flex flex-col h-full space-y-6">
           <PanelHeader
@@ -463,7 +448,6 @@ export function ReservoirResultsPanel({
             </h2>
           </div>
 
-          {/* Quick Metrics Grid */}
           <div className="grid grid-cols-2 gap-2.5">
             <div className="col-span-2 min-w-0 glass rounded-xl p-3 border-white/5 flex items-end justify-between gap-2">
               <div className="min-w-0">
@@ -492,11 +476,9 @@ export function ReservoirResultsPanel({
             </div>
           </div>
 
-          {/* Always-visible Stock Trend Curve */}
           {trendSection}
         </div>
       ) : (
-        // 2. Default State: Citywide Stock Trend Curve
         <div className="flex flex-col h-full space-y-6">
           <div className="flex items-center justify-between gap-2">
             <div>
@@ -507,7 +489,6 @@ export function ReservoirResultsPanel({
             </div>
           </div>
 
-          {/* Always-visible Citywide Stock Trend Curve */}
           {trendSection}
 
           <div className="flex items-center space-x-2 text-[9px] text-white/30 italic pt-1">

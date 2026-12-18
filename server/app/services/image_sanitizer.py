@@ -1,5 +1,3 @@
-"""Strict image validation, EXIF/metadata stripping, and safe re-encoding."""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -26,14 +24,11 @@ _DISALLOWED_SIGNATURES = (
 )
 MAX_IMAGE_PIXELS = 25_000_000
 
-
 class InvalidImageError(ValueError):
-    """Raised when an uploaded file is not a supported, valid image."""
-
+    pass
 
 class PayloadTooLargeError(ValueError):
-    """Raised when an uploaded image exceeds the maximum byte limit."""
-
+    pass
 
 @dataclass(frozen=True)
 class SanitizedImage:
@@ -43,7 +38,6 @@ class SanitizedImage:
     width: int
     height: int
 
-
 def sanitize_uploaded_image(
     raw_bytes: bytes,
     *,
@@ -51,7 +45,6 @@ def sanitize_uploaded_image(
     content_type: str | None = None,
     max_bytes: int = 8 * 1024 * 1024,
 ) -> SanitizedImage:
-    """Validate, decode, strip EXIF/metadata, and re-encode an uploaded image."""
     if not raw_bytes:
         raise InvalidImageError("The uploaded image file is empty.")
     if len(raw_bytes) > max_bytes:
@@ -117,9 +110,7 @@ def sanitize_uploaded_image(
     finally:
         Image.MAX_IMAGE_PIXELS = previous_max_pixels
 
-
 def _strip_and_convert(image: Image.Image, target_format: str) -> Image.Image:
-    """Create a fresh pixel buffer free of EXIF, GPS, XMP, ICC, and text chunks."""
     has_alpha = image.mode in {"RGBA", "LA"} or (image.mode == "P" and "transparency" in image.info)
     if target_format == "JPEG":
         if has_alpha:

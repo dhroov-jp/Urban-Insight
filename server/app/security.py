@@ -1,5 +1,3 @@
-"""Small process-local request controls and anonymous session validation."""
-
 from __future__ import annotations
 
 import ipaddress
@@ -18,10 +16,8 @@ SESSION_HEADER = "X-UrbanInsight-Session-ID"
 logger = logging.getLogger(__name__)
 _requests: dict[tuple[str, str], deque[float]] = defaultdict(deque)
 
-
 def _trusted_networks() -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
     return tuple(ipaddress.ip_network(value, strict=False) for value in settings.TRUSTED_PROXY_IPS)
-
 
 def client_address(request: Request) -> str:
     peer = request.client.host if request.client else ""
@@ -43,7 +39,6 @@ def client_address(request: Request) -> str:
         if not any(candidate in network for network in networks):
             return str(candidate)
     return str(chain[0]) if chain else str(peer_ip)
-
 
 def enforce_rate_limit(request: Request, bucket: str, limit: int, window_seconds: int) -> None:
     now = time.monotonic()
@@ -73,7 +68,6 @@ def enforce_rate_limit(request: Request, bucket: str, limit: int, window_seconds
             headers={"Retry-After": str(retry_after)},
         )
     entries.append(now)
-
 
 def require_anonymous_session(request: Request) -> dict[str, str]:
     raw = request.headers.get(SESSION_HEADER, "").strip()

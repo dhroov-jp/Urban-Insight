@@ -13,7 +13,6 @@ from server.app.routers import reports, sessions
 from server.app.security import SESSION_HEADER, _requests
 from server.app.services import report_builder
 
-
 class ReportsAPITests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -126,7 +125,6 @@ class ReportsAPITests(unittest.TestCase):
         metric = report.json()["report"]["areas"][0]["metrics"][0]
         self.assertEqual(metric["status"], "DEMO")
         self.assertEqual(metric["value"], 12.5)
-
 
 if __name__ == "__main__":
     unittest.main()

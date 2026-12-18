@@ -18,7 +18,6 @@ from server.app.routers import community, reservoirs, travel
 from server.app.services import reservoir_service
 from support import GOOGLE_ROUTES_SUCCESS_RESPONSE, sample_reservoir_snapshot
 
-
 def _request():
     return Request({
         "type": "http",
@@ -33,7 +32,6 @@ def _request():
         "query_string": b"",
         "headers": [(b"host", b"testserver")],
     })
-
 
 class APIConfigurationTests(unittest.TestCase):
     def test_cors_origins_must_be_explicit(self):
@@ -63,7 +61,6 @@ class APIConfigurationTests(unittest.TestCase):
                 end_date="2026-12-09",
             )
 
-
 class ReservoirHistoryTests(unittest.IsolatedAsyncioTestCase):
     async def test_history_excludes_seeded_rows_but_returns_provider_rows(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -88,7 +85,6 @@ class ReservoirHistoryTests(unittest.IsolatedAsyncioTestCase):
 
             self.assertEqual([reading.date for reading in lake_history], [today])
             self.assertEqual([reading.date for reading in city_history], [today])
-
 
 class ReservoirRefreshTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -195,7 +191,6 @@ class ReservoirRefreshTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("fallback unavailable", first["error"])
             self.assertEqual(scraper.await_count, 1)
             self.assertEqual(fallback.await_count, 1)
-
 
 class TravelRequestTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

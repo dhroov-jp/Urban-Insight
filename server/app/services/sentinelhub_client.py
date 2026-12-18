@@ -1,14 +1,3 @@
-"""
-Thin async client for the Copernicus Data Space Ecosystem's Sentinel Hub
-APIs: OAuth2 client-credentials auth, Catalog search (find scenes), and
-Processing API (fetch band data / thumbnails).
-
-We talk to the REST API directly with httpx rather than the sentinelhub-py
-SDK so the evalscripts (band math) stay fully explicit and easy to audit —
-the SDK mainly saves boilerplate we don't have much of here. Swapping to
-sentinelhub-py later is straightforward if you'd rather use its request
-builders / rate-limit handling.
-"""
 from __future__ import annotations
 
 import time
@@ -19,8 +8,6 @@ import httpx
 
 from ..config import settings
 
-# Evalscript producing a 2-band float32 GeoTIFF: [NDBI, NDVI]
-# B11 = SWIR1 (20m, resampled to output res), B08 = NIR, B04 = Red
 NDBI_NDVI_EVALSCRIPT = """
 //VERSION=3
 function setup() {
@@ -50,27 +37,20 @@ function evaluatePixel(s) {
 }
 """
 
-
 class SentinelHubError(RuntimeError):
     pass
 
-
 class SentinelHubAuthError(SentinelHubError):
     pass
-
 
 @dataclass
 class _TokenCache:
     access_token: str = ""
     expires_at: float = 0.0
 
-
 _token_cache = _TokenCache()
 
-
 async def get_access_token(client: httpx.AsyncClient) -> str:
-    """Client-credentials OAuth2 flow, with a small in-memory cache so we
-    don't request a new token on every API call."""
     if not settings.SH_CLIENT_ID or not settings.SH_CLIENT_SECRET:
         raise SentinelHubAuthError(
             "SH_CLIENT_ID / SH_CLIENT_SECRET are not set. Add Copernicus Data Space Ecosystem "
@@ -97,11 +77,9 @@ async def get_access_token(client: httpx.AsyncClient) -> str:
     _token_cache.expires_at = time.time() + data.get("expires_in", 300)
     return _token_cache.access_token
 
-
 async def _auth_headers(client: httpx.AsyncClient) -> dict[str, str]:
     token = await get_access_token(client)
     return {"Authorization": f"Bearer {token}"}
-
 
 async def find_best_scene(
     client: httpx.AsyncClient,
@@ -110,8 +88,6 @@ async def find_best_scene(
     date_to: str,
     max_cloud_cover: float,
 ) -> Optional[dict[str, Any]]:
-    """Query the Catalog API for Sentinel-2 L2A scenes over the AOI/date window,
-    returning the least-cloudy scene, or None if nothing cloud-free enough is found."""
     headers = await _auth_headers(client)
     body = {
         "collections": ["sentinel-2-l2a"],
@@ -141,7 +117,6 @@ async def find_best_scene(
         "cloud_cover": best["properties"].get("eo:cloud_cover", -1),
     }
 
-
 async def fetch_ndbi_ndvi_tiff(
     client: httpx.AsyncClient,
     bbox: list[float],
@@ -149,8 +124,6 @@ async def fetch_ndbi_ndvi_tiff(
     width: int,
     height: int,
 ) -> bytes:
-    """Fetch a 3-band float32 GeoTIFF (NDBI, NDVI, dataMask) for the AOI on a given date,
-    via the Processing API, in EPSG:4326 so pixel<->lon/lat mapping is a simple affine transform."""
     headers = await _auth_headers(client)
     headers["Accept"] = "image/tiff"
     body = {
@@ -178,7 +151,6 @@ async def fetch_ndbi_ndvi_tiff(
         raise SentinelHubError(f"Processing API (NDBI/NDVI) failed ({resp.status_code}).")
     return resp.content
 
-
 async def fetch_true_color_png(
     client: httpx.AsyncClient,
     bbox: list[float],
@@ -186,7 +158,6 @@ async def fetch_true_color_png(
     width: int,
     height: int,
 ) -> bytes:
-    """Fetch a true-color PNG thumbnail for the AOI on a given date."""
     headers = await _auth_headers(client)
     headers["Accept"] = "image/png"
     body = {

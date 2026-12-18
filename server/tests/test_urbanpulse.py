@@ -12,7 +12,6 @@ from server.app.routers import community, sessions
 from server.app.security import SESSION_HEADER, _requests
 from support import VALID_COORDINATES, valid_urbanpulse_report_payload
 
-
 class UrbanPulseAPITests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -226,7 +225,6 @@ class UrbanPulseAPITests(unittest.TestCase):
         self.assertEqual(reviewed["status"], "UNDER_REVIEW")
         history = db.community_report_status_history(report["id"])
         self.assertEqual([item["status"] for item in history], ["SUBMITTED", "UNDER_REVIEW"])
-
 
 if __name__ == "__main__":
     unittest.main()

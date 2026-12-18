@@ -16,7 +16,6 @@ from server.app.routers import community, sessions
 from server.app.security import SESSION_HEADER, _requests
 from server.app.services.media_storage import LocalMediaStorage
 
-
 def _make_image_bytes(image_format: str, size: tuple[int, int] = (24, 18), *, with_exif: bool = False) -> bytes:
     mode = "RGB" if image_format == "JPEG" else "RGBA"
     color = (16, 185, 129) if mode == "RGB" else (16, 185, 129, 255)
@@ -36,7 +35,6 @@ def _make_image_bytes(image_format: str, size: tuple[int, int] = (24, 18), *, wi
     else:
         img.save(buf, format=image_format)
     return buf.getvalue()
-
 
 class AnonymousSessionAndUploadTests(unittest.TestCase):
     def setUp(self):
@@ -151,7 +149,6 @@ class AnonymousSessionAndUploadTests(unittest.TestCase):
         self.assertEqual(expired_attempt.status_code, 401)
         self.assertEqual(expired_attempt.json()["detail"]["code"], "SESSION_EXPIRED")
 
-        # Issuing a new session cleans up expired sessions, yet existing report keeps its session ID.
         self._new_session()
         with db._cursor() as conn:
             row = conn.execute(
@@ -201,7 +198,6 @@ class AnonymousSessionAndUploadTests(unittest.TestCase):
                 self.assertEqual(report["photo_width"], 24)
                 self.assertEqual(report["photo_height"], 18)
 
-                # Verify storage used random server filename, not user's traversal name.
                 with db._cursor() as conn:
                     media_key = conn.execute(
                         "SELECT photo_media_key FROM community_reports WHERE id = ?",
@@ -290,7 +286,6 @@ class AnonymousSessionAndUploadTests(unittest.TestCase):
             },
         ).json()["report"]
 
-        # Rotating to a fresh session ID does NOT grant moderation privileges.
         fresh_session = self._new_session()
         mod_attempt = self.client.patch(
             f"/api/community/reports/{report['id']}/status",
@@ -299,7 +294,6 @@ class AnonymousSessionAndUploadTests(unittest.TestCase):
         )
         self.assertEqual(mod_attempt.status_code, 403)
 
-        # Rotating to a new session ID does NOT bypass IP rate limiting.
         with patch.object(settings, "RATE_LIMIT_COMMUNITY_REPORTS_PER_HOUR", 1):
             second = self.client.post(
                 "/api/community/reports",
@@ -313,7 +307,6 @@ class AnonymousSessionAndUploadTests(unittest.TestCase):
                 },
             )
         self.assertEqual(second.status_code, 429)
-
 
 if __name__ == "__main__":
     unittest.main()

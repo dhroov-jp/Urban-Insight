@@ -12,7 +12,6 @@ logger = logging.getLogger("urbaninsight.scheduler")
 
 scheduler = AsyncIOScheduler(timezone="Asia/Kolkata")
 
-
 async def _run_leased_job(
     job_name: str,
     lease_seconds: int,
@@ -33,14 +32,12 @@ async def _run_leased_job(
     finally:
         db.release_scheduled_job_lease(job_name, token)
 
-
 async def scheduled_scrape_job():
     async def refresh():
         snapshot = await refresh_reservoir_snapshot()
         logger.info("reservoir_refresh_complete source_status=%s", snapshot.get("sourceStatus"))
 
     await _run_leased_job("reservoir_refresh", 3600, refresh)
-
 
 async def scheduled_lighting_job():
     await _run_leased_job(
@@ -49,10 +46,8 @@ async def scheduled_lighting_job():
         fetch_and_process_latest_lighting,
     )
 
-
 async def scheduled_saved_location_alert_job():
     await run_scheduled_alert_evaluation()
-
 
 def start_scheduler():
     if not settings.ENABLE_SCHEDULER:

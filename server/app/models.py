@@ -7,26 +7,13 @@ from pydantic import BaseModel, Field, field_validator
 from shapely.errors import GEOSException
 from shapely.geometry import shape
 
-
 class DateRangeInput(BaseModel):
-    """Optional explicit overrides for the two search windows.
-
-    If omitted entirely, the backend searches the most recent cloud-free
-    scene within `lookback_days` for "after", and a cloud-free scene near
-    `baseline_offset_days` before that for "before".
-    """
     lookback_days: int = Field(default=60, ge=1, le=365)
     baseline_offset_days: int = Field(default=180, ge=7, le=1095)
     baseline_window_days: int = Field(default=45, ge=1, le=180)
     max_cloud_cover: float = Field(default=20.0, ge=0, le=100)
 
-
 class ConstructionCheckRequest(BaseModel):
-    """Input for POST /api/construction/check.
-
-    `aoi` accepts either a GeoJSON Polygon/Feature geometry, or a bounding
-    box as [minLon, minLat, maxLon, maxLat].
-    """
     aoi: dict[str, Any] | list[float] = Field(
         ..., description="GeoJSON Polygon geometry/Feature, or [minLon, minLat, maxLon, maxLat] bbox"
     )
@@ -91,12 +78,10 @@ class ConstructionCheckRequest(BaseModel):
             return v
         raise ValueError("aoi must be a GeoJSON geometry/Feature or a 4-element bbox")
 
-
 class SceneInfo(BaseModel):
     date: str
     cloud_cover: float
     scene_id: str
-
 
 class ChangeStats(BaseModel):
     change_area_m2: float
@@ -104,7 +89,6 @@ class ChangeStats(BaseModel):
     mean_ndbi_change: float
     max_ndbi_change: float
     polygon_count: int
-
 
 class ConstructionCheckResponse(BaseModel):
     aoi_hash: str
@@ -118,7 +102,6 @@ class ConstructionCheckResponse(BaseModel):
     before_thumbnail_url: Optional[str] = None
     after_thumbnail_url: Optional[str] = None
     message: Optional[str] = None
-
 
 from enum import Enum
 

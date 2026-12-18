@@ -1,5 +1,3 @@
-"""Build trustworthy, owner-scoped report snapshots and paginated PDFs."""
-
 from __future__ import annotations
 
 import asyncio
@@ -49,7 +47,6 @@ MODULE_LABELS = {
     "urbanpulse": "UrbanPulse civic reports",
 }
 
-
 def _metric(
     metric_id: str,
     name: str,
@@ -76,7 +73,6 @@ def _metric(
         "methodology": methodology,
         "limitation": limitation,
     }
-
 
 def _provider_metric(metric_id: str, area: dict[str, Any], response: dict[str, Any]) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
@@ -113,7 +109,6 @@ def _provider_metric(metric_id: str, area: dict[str, Any], response: dict[str, A
         limitation=response.get("message") if not valid or response.get("is_mock") else None,
     )
 
-
 def _lighting_metric(area: dict[str, Any], response: dict[str, Any]) -> dict[str, Any]:
     value = response.get("radiance_value")
     valid = isinstance(value, (int, float)) and response.get("status") in {"ok", "demo"}
@@ -131,7 +126,6 @@ def _lighting_metric(area: dict[str, Any], response: dict[str, Any]) -> dict[str
         limitation=response.get("message") or ("Seeded sample data." if demo else None),
     )
 
-
 def _request_for_internal_router(path: str) -> Request:
     return Request({
         "type": "http",
@@ -146,7 +140,6 @@ def _request_for_internal_router(path: str) -> Request:
         "query_string": b"",
         "headers": [(b"host", b"localhost")],
     })
-
 
 async def _area_metrics(area: dict[str, Any], modules: set[str]) -> list[dict[str, Any]]:
     metrics: list[dict[str, Any]] = []
@@ -247,7 +240,6 @@ async def _area_metrics(area: dict[str, Any], modules: set[str]) -> list[dict[st
                 metrics.append(_provider_metric(metric_id, area, result))
     return metrics
 
-
 async def _construction_metric(area: dict[str, Any]) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
     if area["selection_type"] != "polygon" or not area.get("boundary"):
@@ -305,7 +297,6 @@ async def _construction_metric(area: dict[str, Any]) -> dict[str, Any]:
         response.message,
     )
 
-
 def _summary(report: dict[str, Any]) -> str:
     metrics = [
         metric
@@ -329,7 +320,6 @@ def _summary(report: dict[str, Any]) -> str:
         notes.append(f"{statuses['CACHED']} result(s) are cached/stored observations; see the original observation date and fetch time.")
     notes.append("These observations describe association only; they do not establish causes or official recommendations.")
     return " ".join(notes)
-
 
 async def build_report_snapshot(configuration: dict[str, Any], owner_id: str) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
@@ -449,10 +439,8 @@ async def build_report_snapshot(configuration: dict[str, Any], owner_id: str) ->
     report["summary"] = _summary(report)
     return report
 
-
 def _paragraph(text: Any, style: ParagraphStyle) -> Paragraph:
     return Paragraph(escape(str(text if text is not None else "Unavailable")).replace("\n", "<br/>"), style)
-
 
 def build_pdf(report: dict[str, Any]) -> bytes:
     output = io.BytesIO()
@@ -617,7 +605,6 @@ def build_pdf(report: dict[str, Any]) -> bytes:
     document.build(story, onFirstPage=page_footer, onLaterPages=page_footer)
     return output.getvalue()
 
-
 def _table(rows: list[list[Any]], style: ParagraphStyle, widths: list[float]) -> Table:
     converted = []
     for row_index, row in enumerate(rows):
@@ -639,7 +626,6 @@ def _table(rows: list[list[Any]], style: ParagraphStyle, widths: list[float]) ->
         ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
     ]))
     return table
-
 
 def _append_comparison_charts(story: list[Any], report: dict[str, Any], styles: dict[str, ParagraphStyle]) -> None:
     if len(report["areas"]) < 2:

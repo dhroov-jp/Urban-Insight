@@ -7,7 +7,6 @@ import {
   FileText,
   Loader2,
   MapPin,
-  Plus,
   Trash2,
   X,
 } from 'lucide-react';

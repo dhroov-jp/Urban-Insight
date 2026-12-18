@@ -1,5 +1,3 @@
-"""Private saved locations and in-app alert history for anonymous sessions."""
-
 import math
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -15,10 +13,8 @@ from ..services.alert_evaluator import evaluate_saved_locations
 
 router = APIRouter(tags=["saved-locations-alerts"], dependencies=[Depends(require_anonymous_session)])
 
-
 class PublicRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
 class SavedLocationCreate(PublicRequest):
     name: str = Field(min_length=1, max_length=60)
@@ -41,7 +37,6 @@ class SavedLocationCreate(PublicRequest):
             return None
         cleaned = " ".join(value.split())
         return cleaned[:160] or None
-
 
 class SavedLocationUpdate(PublicRequest):
     name: Optional[str] = Field(default=None, min_length=1, max_length=60)
@@ -71,7 +66,6 @@ class SavedLocationUpdate(PublicRequest):
     def clean_description(cls, value: Optional[str]) -> Optional[str]:
         return " ".join(value.split())[:160] or None if value is not None else None
 
-
 class AlertPreferencesUpdate(PublicRequest):
     traffic_enabled: bool = True
     traffic_threshold: float = Field(default=70, ge=1, le=100, allow_inf_nan=False)
@@ -81,13 +75,11 @@ class AlertPreferencesUpdate(PublicRequest):
     urbanpulse_radius_km: float = Field(default=5, ge=0.1, le=100, allow_inf_nan=False)
     paused: bool = False
 
-
 def _session_id(request: Request, response: Response) -> str:
     session = getattr(request.state, "anonymous_session", None)
     if not isinstance(session, dict):
         raise HTTPException(status_code=401, detail="An active anonymous session ID is required.")
     return f"session:{session['session_id']}"
-
 
 def _rate_limit(request: Request) -> None:
     enforce_rate_limit(
@@ -96,7 +88,6 @@ def _rate_limit(request: Request) -> None:
         settings.RATE_LIMIT_SAVED_LOCATIONS_PER_MINUTE,
         60,
     )
-
 
 def _public_alert(alert: dict) -> dict:
     result = {
@@ -113,12 +104,10 @@ def _public_alert(alert: dict) -> dict:
         result["is_read"] = bool(result["is_read"])
     return result
 
-
 @router.get("/api/saved-locations")
 def list_locations(request: Request, response: Response):
     owner_id = _session_id(request, response)
     return {"locations": db.list_saved_locations(owner_id)}
-
 
 @router.post("/api/saved-locations", status_code=201)
 def create_location(payload: SavedLocationCreate, request: Request, response: Response):
@@ -131,7 +120,6 @@ def create_location(payload: SavedLocationCreate, request: Request, response: Re
     if created is None:
         raise HTTPException(status_code=409, detail="A saved location already exists near these coordinates.")
     return {"location": created}
-
 
 @router.patch("/api/saved-locations/{location_id}")
 def update_location(
@@ -152,7 +140,6 @@ def update_location(
         raise HTTPException(status_code=404, detail="Saved location not found.")
     return {"location": updated}
 
-
 @router.delete("/api/saved-locations/{location_id}")
 def delete_location(location_id: UUID, request: Request, response: Response):
     _rate_limit(request)
@@ -160,7 +147,6 @@ def delete_location(location_id: UUID, request: Request, response: Response):
     if not db.delete_saved_location(owner_id, str(location_id)):
         raise HTTPException(status_code=404, detail="Saved location not found.")
     return {"status": "deleted"}
-
 
 @router.put("/api/saved-locations/{location_id}/preferences")
 def update_location_preferences(
@@ -179,7 +165,6 @@ def update_location_preferences(
     if updated is None:
         raise HTTPException(status_code=404, detail="Saved location not found.")
     return {"location": updated}
-
 
 @router.get("/api/alerts")
 def alert_history(
@@ -205,7 +190,6 @@ def alert_history(
         "next_offset": offset + len(alerts) if offset + len(alerts) < total else None,
     }
 
-
 @router.patch("/api/alerts/{alert_id}/read")
 def mark_alert_read(alert_id: UUID, request: Request, response: Response):
     owner_id = _session_id(request, response)
@@ -213,12 +197,10 @@ def mark_alert_read(alert_id: UUID, request: Request, response: Response):
         raise HTTPException(status_code=404, detail="Alert not found.")
     return {"status": "read"}
 
-
 @router.post("/api/alerts/read-all")
 def mark_all_alerts_read(request: Request, response: Response):
     owner_id = _session_id(request, response)
     return {"status": "read", "updated": db.mark_all_personal_alerts_read(owner_id)}
-
 
 @router.delete("/api/alerts/{alert_id}")
 def remove_alert(alert_id: UUID, request: Request, response: Response):
@@ -226,7 +208,6 @@ def remove_alert(alert_id: UUID, request: Request, response: Response):
     if not db.hide_personal_alert(owner_id, str(alert_id)):
         raise HTTPException(status_code=404, detail="Alert not found.")
     return {"status": "removed"}
-
 
 @router.post("/api/alerts/evaluate")
 async def evaluate_alerts(request: Request, response: Response):

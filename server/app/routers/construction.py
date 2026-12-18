@@ -20,10 +20,7 @@ from ..services.http_client import get_http_client
 router = APIRouter(prefix="/api/construction", tags=["construction"])
 logger = logging.getLogger(__name__)
 
-
 def _output_dimensions(bbox: list[float]) -> tuple[int, int]:
-    """Pick a Processing API output size close to native 10m resolution,
-    capped so requests stay fast."""
     min_lon, min_lat, max_lon, max_lat = bbox
     mean_lat = (min_lat + max_lat) / 2
     width_m = (max_lon - min_lon) * 111_320 * math.cos(math.radians(mean_lat))
@@ -33,11 +30,9 @@ def _output_dimensions(bbox: list[float]) -> tuple[int, int]:
     height = max(64, min(1024, round(height_m / settings.PROCESSING_RESOLUTION_M)))
     return width, height
 
-
 def _cache_key(aoi_hash: str, before_date: str, after_date: str, threshold: float) -> str:
     raw = f"{aoi_hash}:{before_date}:{after_date}:{threshold:.3f}"
     return hashlib.sha256(raw.encode()).hexdigest()[:32]
-
 
 @router.post("/check", response_model=ConstructionCheckResponse)
 async def check_construction_activity(req: ConstructionCheckRequest, request: Request) -> ConstructionCheckResponse:
@@ -166,7 +161,6 @@ async def check_construction_activity(req: ConstructionCheckRequest, request: Re
 
     return response
 
-
 async def _fetch_pair(client, bbox, before_date, after_date, width, height):
     import asyncio
 
@@ -175,7 +169,6 @@ async def _fetch_pair(client, bbox, before_date, after_date, width, height):
         sh.fetch_ndbi_ndvi_tiff(client, bbox, after_date, width, height),
     )
     return before_tiff, after_tiff
-
 
 async def _fetch_thumbnail_pair(client, bbox, before_date, after_date):
     import asyncio

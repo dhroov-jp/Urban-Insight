@@ -1,13 +1,3 @@
-"""
-SQLite-backed cache for construction-activity results.
-
-Deliberately isolated behind a tiny repository interface (get/set) so this
-can be swapped for a PostGIS-backed implementation later without touching
-the router or the analysis service: replace the two functions below with
-equivalents that run `INSERT ... ON CONFLICT` / `SELECT` against a Postgres
-table (ideally with a `geometry(MultiPolygon, 4326)` column instead of the
-GeoJSON-text column used here, so you can index and query spatially).
-"""
 import hashlib
 import json
 import math
@@ -248,39 +238,6 @@ CREATE TABLE IF NOT EXISTS generated_reports (
 CREATE INDEX IF NOT EXISTS idx_generated_reports_owner_created
     ON generated_reports (owner_id, created_at DESC);
 
-CREATE TABLE IF NOT EXISTS auth_users (
-    subject TEXT PRIMARY KEY,
-    created_at TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS auth_user_roles (
-    subject TEXT PRIMARY KEY REFERENCES auth_users(subject) ON DELETE CASCADE,
-    role TEXT NOT NULL CHECK (role IN ('verified_user', 'moderator', 'admin')),
-    assigned_by TEXT NOT NULL,
-    assigned_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS auth_revoked_sessions (
-    session_id TEXT PRIMARY KEY,
-    subject TEXT NOT NULL REFERENCES auth_users(subject) ON DELETE CASCADE,
-    revoked_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_auth_revoked_sessions_expiry
-    ON auth_revoked_sessions (expires_at);
-
-CREATE TABLE IF NOT EXISTS admin_role_audit (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    actor_subject TEXT NOT NULL,
-    target_subject TEXT NOT NULL,
-    previous_role TEXT,
-    new_role TEXT NOT NULL,
-    changed_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_admin_role_audit_changed_at
-    ON admin_role_audit (changed_at DESC);
-
 CREATE TRIGGER IF NOT EXISTS community_reports_validate_coordinates_insert
 BEFORE INSERT ON community_reports
 WHEN NEW.latitude < -90 OR NEW.latitude > 90 OR NEW.longitude < -180 OR NEW.longitude > 180
@@ -310,8 +267,6 @@ BEGIN
 END;
 """
 
-
-
 def _connect() -> sqlite3.Connection:
     Path(settings.DATABASE_PATH).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(
@@ -322,7 +277,6 @@ def _connect() -> sqlite3.Connection:
     conn.execute("PRAGMA journal_mode=WAL;")
     conn.execute("PRAGMA foreign_keys=ON;")
     return conn
-
 
 def check_database() -> None:
     connection = sqlite3.connect(
@@ -335,13 +289,11 @@ def check_database() -> None:
     finally:
         connection.close()
 
-
 def _ensure_lighting_schema(conn: sqlite3.Connection) -> None:
     try:
         conn.execute("SELECT is_seeded FROM lighting_readings LIMIT 1")
     except sqlite3.DatabaseError:
         conn.execute("ALTER TABLE lighting_readings ADD COLUMN is_seeded BOOLEAN NOT NULL DEFAULT 0")
-
 
 def _ensure_community_schema(conn: sqlite3.Connection) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(community_reports)")}
@@ -384,7 +336,6 @@ def _ensure_community_schema(conn: sqlite3.Connection) -> None:
         """
     )
 
-
 def _ensure_saved_location_alert_schema(conn: sqlite3.Connection) -> None:
     columns = {row[1] for row in conn.execute("PRAGMA table_info(saved_location_alert_state)")}
     migrations = {
@@ -395,7 +346,6 @@ def _ensure_saved_location_alert_schema(conn: sqlite3.Connection) -> None:
     for column, sql_type in migrations.items():
         if column not in columns:
             conn.execute(f"ALTER TABLE saved_location_alert_state ADD COLUMN {column} {sql_type}")
-
 
 def _ensure_personal_alert_status_schema(conn: sqlite3.Connection) -> None:
     row = conn.execute(
@@ -448,12 +398,10 @@ def _ensure_personal_alert_status_schema(conn: sqlite3.Connection) -> None:
         "ON personal_alert_history (owner_id, hidden, is_read)"
     )
 
-
 def _seed_historical_data(conn: sqlite3.Connection) -> None:
     from datetime import date, timedelta
     import random
 
-    # 1. Seed overflow events
     overflows = [
         ('Tulsi', 2023, '2023-07-20'),
         ('Tulsi', 2024, '2024-07-25'),
@@ -482,7 +430,6 @@ def _seed_historical_data(conn: sqlite3.Connection) -> None:
         overflows
     )
 
-    # 2. Seed past 90 days of reservoir readings (simulating monsoon progression)
     lakes_info = {
         'Upper Vaitarna': {'cap': 227047.0, 'start': 15.0, 'rain_scale': 15.0},
         'Modak Sagar': {'cap': 128925.0, 'start': 22.0, 'rain_scale': 20.0},
@@ -506,7 +453,6 @@ def _seed_historical_data(conn: sqlite3.Connection) -> None:
 
             pct = start_pct + (92.0 - start_pct) * (progress ** 1.6)
 
-            # Seed based on date to keep it deterministic
             random.seed(curr_date.toordinal() + hash(name))
             pct += random.uniform(-0.5, 0.5)
             pct = max(5.0, min(100.0, pct))
@@ -521,7 +467,6 @@ def _seed_historical_data(conn: sqlite3.Connection) -> None:
             else:
                 rain = 0.0
 
-            # If date is past the overflow date in 2026, set it to 100%
             if name in ['Tulsi', 'Vihar', 'Modak Sagar', 'Tansa']:
                 ov_date_str = next((o[2] for o in overflows if o[0] == name and o[1] == 2026), None)
                 if ov_date_str:
@@ -548,7 +493,6 @@ def _seed_historical_data(conn: sqlite3.Connection) -> None:
         readings
     )
 
-
 @contextmanager
 def _cursor():
     conn = _connect()
@@ -559,7 +503,6 @@ def _cursor():
         _ensure_saved_location_alert_schema(conn)
         _ensure_personal_alert_status_schema(conn)
         conn.commit()
-        # Check if lakes are seeded
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM lakes")
         count = cursor.fetchone()[0]
@@ -578,7 +521,6 @@ def _cursor():
             )
             _seed_historical_data(conn)
         
-        # Check if mumbai_zones are seeded
         cursor.execute("SELECT COUNT(*) FROM mumbai_zones")
         zone_count = cursor.fetchone()[0]
         if zone_count == 0:
@@ -607,11 +549,9 @@ def _cursor():
     finally:
         conn.close()
 
-
 def format_session_display_id(session_id: str) -> str:
     compact = session_id.replace("-", "").upper()[:8]
     return f"UIN-{compact}"
-
 
 def create_anonymous_session(ttl_hours: int = 24) -> dict[str, str]:
     now = datetime.now(timezone.utc)
@@ -635,7 +575,6 @@ def create_anonymous_session(ttl_hours: int = 24) -> dict[str, str]:
         "created_at": now_iso,
         "expires_at": expires_at,
     }
-
 
 def validate_anonymous_session(session_id: str) -> tuple[str, Optional[dict[str, str]]]:
     now = datetime.now(timezone.utc)
@@ -672,13 +611,11 @@ def validate_anonymous_session(session_id: str) -> tuple[str, Optional[dict[str,
         "last_seen_at": now_iso,
     }
 
-
 def cleanup_expired_anonymous_sessions() -> int:
     now_iso = datetime.now(timezone.utc).isoformat()
     with _cursor() as conn:
         cursor = conn.execute("DELETE FROM anonymous_sessions WHERE expires_at <= ?", (now_iso,))
     return cursor.rowcount
-
 
 def get_cached_result(cache_key: str, ttl_hours: int = settings.CACHE_TTL_HOURS) -> Optional[dict[str, Any]]:
     with _cursor() as conn:
@@ -694,7 +631,6 @@ def get_cached_result(cache_key: str, ttl_hours: int = settings.CACHE_TTL_HOURS)
         return None
     return json.loads(result_json)
 
-
 def set_cached_result(cache_key: str, aoi_hash: str, before_date: str, after_date: str, result: dict[str, Any]) -> None:
     with _cursor() as conn:
         conn.execute(
@@ -707,7 +643,6 @@ def set_cached_result(cache_key: str, aoi_hash: str, before_date: str, after_dat
             """,
             (cache_key, aoi_hash, before_date, after_date, json.dumps(result), time.time()),
         )
-
 
 def create_community_report(report: dict[str, Any]) -> Optional[dict[str, Any]]:
     report.setdefault("title", report.get("message", "")[:120])
@@ -780,7 +715,6 @@ def create_community_report(report: dict[str, Any]) -> Optional[dict[str, Any]]:
     report["replies"] = 0
     return report
 
-
 def has_recent_duplicate_community_report(
     anonymous_id: str,
     message: str,
@@ -812,7 +746,6 @@ def has_recent_duplicate_community_report(
         ).fetchone()
     return row is not None
 
-
 def _public_community_report(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any]:
     report = dict(row)
     report["description"] = report.pop("message")
@@ -830,7 +763,6 @@ def _public_community_report(row: sqlite3.Row | dict[str, Any]) -> dict[str, Any
         report["photo_height"] = None
     return report
 
-
 def get_community_report_photo_meta(report_id: str) -> Optional[dict[str, Any]]:
     with _cursor() as conn:
         conn.row_factory = sqlite3.Row
@@ -845,7 +777,6 @@ def get_community_report_photo_meta(report_id: str) -> Optional[dict[str, Any]]:
     if not row or not row["photo_media_key"]:
         return None
     return {"photo_media_key": row["photo_media_key"], "photo_mime_type": row["photo_mime_type"]}
-
 
 def query_community_reports(
     feature_type: Optional[str] = None,
@@ -932,11 +863,9 @@ def query_community_reports(
         ).fetchall()
     return [_public_community_report(row) for row in rows], count
 
-
 def list_community_reports(feature_type: Optional[str] = None, limit: int = 50) -> list[dict[str, Any]]:
     reports, _ = query_community_reports(feature_type, limit)
     return reports
-
 
 def get_community_report(report_id: str) -> Optional[dict[str, Any]]:
     with _cursor() as conn:
@@ -955,7 +884,6 @@ def get_community_report(report_id: str) -> Optional[dict[str, Any]]:
         ).fetchone()
     return _public_community_report(row) if row else None
 
-
 def community_report_status_history(report_id: str) -> list[dict[str, Any]]:
     with _cursor() as conn:
         conn.row_factory = sqlite3.Row
@@ -969,7 +897,6 @@ def community_report_status_history(report_id: str) -> list[dict[str, Any]]:
             (report_id,),
         ).fetchall()
     return [dict(row) for row in rows]
-
 
 def list_moderation_audit(limit: int = 100) -> list[dict[str, Any]]:
     with _cursor() as conn:
@@ -985,7 +912,6 @@ def list_moderation_audit(limit: int = 100) -> list[dict[str, Any]]:
             (limit,),
         ).fetchall()
     return [dict(row) for row in rows]
-
 
 def support_community_report(report_id: str, anonymous_id: str) -> str:
     with _cursor() as conn:
@@ -1008,7 +934,6 @@ def support_community_report(report_id: str, anonymous_id: str) -> str:
             (report_id, anonymous_id, datetime.now(timezone.utc).isoformat()),
         )
     return "recorded" if cursor.rowcount > 0 else "duplicate"
-
 
 def update_community_report_status(
     report_id: str,
@@ -1054,7 +979,6 @@ def update_community_report_status(
         )
     return get_community_report(report_id)
 
-
 def vote_on_community_report(report_id: str, anonymous_id: str, vote: str) -> bool | None:
     with _cursor() as conn:
         report = conn.execute(
@@ -1077,7 +1001,6 @@ def vote_on_community_report(report_id: str, anonymous_id: str, vote: str) -> bo
         )
     return cursor.rowcount > 0
 
-
 def add_community_reply(reply: dict[str, Any]) -> dict[str, Any]:
     with _cursor() as conn:
         exists = conn.execute("SELECT 1 FROM community_reports WHERE id=?", (reply["report_id"],)).fetchone()
@@ -1088,7 +1011,6 @@ def add_community_reply(reply: dict[str, Any]) -> dict[str, Any]:
             (reply["id"], reply["report_id"], reply["anonymous_id"], reply["message"], reply["created_at"]),
         )
     return reply
-
 
 def save_scraped_readings(readings: list[dict], date_str: str, source_url: str) -> None:
     from datetime import datetime
@@ -1110,7 +1032,6 @@ def save_scraped_readings(readings: list[dict], date_str: str, source_url: str) 
                 (r['lake_name'], date_str, r['percent_stock'], r['content_ml'], r['rainfall_mm_24hr'], source_url, created_at)
             )
 
-
 def _saved_location_preferences(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "traffic_enabled": bool(row["traffic_enabled"]),
@@ -1122,7 +1043,6 @@ def _saved_location_preferences(row: sqlite3.Row) -> dict[str, Any]:
         "paused": bool(row["paused"]),
         "updated_at": row["preference_updated_at"],
     }
-
 
 def _saved_location_public(row: sqlite3.Row) -> dict[str, Any]:
     result = {
@@ -1155,7 +1075,6 @@ def _saved_location_public(row: sqlite3.Row) -> dict[str, Any]:
             },
         }
     return result
-
 
 def create_saved_location(owner_id: str, location: dict[str, Any]) -> Optional[dict[str, Any]]:
     now = datetime.now(timezone.utc).isoformat()
@@ -1246,7 +1165,6 @@ def create_saved_location(owner_id: str, location: dict[str, Any]) -> Optional[d
         ).fetchone()
     return _saved_location_public(row)
 
-
 def list_saved_locations(owner_id: str) -> list[dict[str, Any]]:
     with _cursor() as conn:
         conn.row_factory = sqlite3.Row
@@ -1278,7 +1196,6 @@ def list_saved_locations(owner_id: str) -> list[dict[str, Any]]:
             (owner_id,),
         ).fetchall()
     return [_saved_location_public(row) for row in rows]
-
 
 def update_saved_location(owner_id: str, location_id: str, fields: dict[str, Any]) -> Optional[dict[str, Any]]:
     allowed = {"name", "latitude", "longitude", "description"}
@@ -1328,7 +1245,6 @@ def update_saved_location(owner_id: str, location_id: str, fields: dict[str, Any
         )
     return get_saved_location(owner_id, location_id)
 
-
 def get_saved_location(owner_id: str, location_id: str) -> Optional[dict[str, Any]]:
     with _cursor() as conn:
         conn.row_factory = sqlite3.Row
@@ -1360,7 +1276,6 @@ def get_saved_location(owner_id: str, location_id: str) -> Optional[dict[str, An
         ).fetchone()
     return _saved_location_public(row) if row else None
 
-
 def delete_saved_location(owner_id: str, location_id: str) -> bool:
     with _cursor() as conn:
         cursor = conn.execute(
@@ -1368,7 +1283,6 @@ def delete_saved_location(owner_id: str, location_id: str) -> bool:
             (location_id, owner_id),
         )
     return cursor.rowcount > 0
-
 
 def update_saved_location_preferences(
     owner_id: str,
@@ -1418,7 +1332,6 @@ def update_saved_location_preferences(
             )
     return get_saved_location(owner_id, location_id)
 
-
 def list_personal_alert_history(
     owner_id: str,
     limit: int = 20,
@@ -1455,7 +1368,6 @@ def list_personal_alert_history(
         ).fetchall()
     return [dict(row) for row in rows], total, unread or 0
 
-
 def mark_personal_alert_read(owner_id: str, alert_id: str) -> bool:
     with _cursor() as conn:
         cursor = conn.execute(
@@ -1463,7 +1375,6 @@ def mark_personal_alert_read(owner_id: str, alert_id: str) -> bool:
             (alert_id, owner_id),
         )
     return cursor.rowcount > 0
-
 
 def mark_all_personal_alerts_read(owner_id: str) -> int:
     with _cursor() as conn:
@@ -1473,7 +1384,6 @@ def mark_all_personal_alerts_read(owner_id: str) -> int:
         )
     return cursor.rowcount
 
-
 def hide_personal_alert(owner_id: str, alert_id: str) -> bool:
     with _cursor() as conn:
         cursor = conn.execute(
@@ -1481,7 +1391,6 @@ def hide_personal_alert(owner_id: str, alert_id: str) -> bool:
             (alert_id, owner_id),
         )
     return cursor.rowcount > 0
-
 
 def list_alert_evaluation_targets(
     owner_id: Optional[str] = None,
@@ -1508,7 +1417,6 @@ def list_alert_evaluation_targets(
             [*params, max(1, min(limit, 100))],
         ).fetchall()
     return [dict(row) for row in rows]
-
 
 def update_alert_condition(
     target: dict[str, Any],
@@ -1634,7 +1542,6 @@ def update_alert_condition(
         )
     return should_alert
 
-
 def list_new_urbanpulse_alert_reports(
     target: dict[str, Any],
     since: str,
@@ -1683,7 +1590,6 @@ def list_new_urbanpulse_alert_reports(
         ).fetchall()
     return [dict(row) for row in rows]
 
-
 def create_urbanpulse_personal_alert(target: dict[str, Any], report: dict[str, Any]) -> bool:
     fingerprint = f"urbanpulse:{report['id']}"
     now = datetime.now(timezone.utc).isoformat()
@@ -1713,7 +1619,6 @@ def create_urbanpulse_personal_alert(target: dict[str, Any], report: dict[str, A
         )
         return conn.execute("SELECT changes()").fetchone()[0] > 0
 
-
 def update_urbanpulse_alert_cursor(owner_id: str, location_id: str, checked_at: str) -> None:
     with _cursor() as conn:
         conn.execute(
@@ -1727,7 +1632,6 @@ def update_urbanpulse_alert_cursor(owner_id: str, location_id: str, checked_at: 
             (owner_id, location_id, checked_at),
         )
 
-
 def get_urbanpulse_alert_cursor(owner_id: str, location_id: str) -> Optional[str]:
     with _cursor() as conn:
         row = conn.execute(
@@ -1739,14 +1643,12 @@ def get_urbanpulse_alert_cursor(owner_id: str, location_id: str) -> Optional[str
         ).fetchone()
     return row[0] if row else None
 
-
 def touch_alert_evaluation(owner_id: str, location_id: str, evaluated_at: str) -> None:
     with _cursor() as conn:
         conn.execute(
             "UPDATE saved_locations SET last_evaluated_at=? WHERE id=? AND owner_id=?",
             (evaluated_at, location_id, owner_id),
         )
-
 
 def acquire_scheduled_job_lease(job_name: str, token: str, lease_seconds: int) -> bool:
     now = time.time()
@@ -1762,14 +1664,12 @@ def acquire_scheduled_job_lease(job_name: str, token: str, lease_seconds: int) -
         except sqlite3.IntegrityError:
             return False
 
-
 def release_scheduled_job_lease(job_name: str, token: str) -> None:
     with _cursor() as conn:
         conn.execute(
             "DELETE FROM scheduled_job_leases WHERE job_name=? AND token=?",
             (job_name, token),
         )
-
 
 def get_nearest_zone(lat: float, lng: float) -> Optional[dict[str, Any]]:
     with _cursor() as conn:
@@ -1791,7 +1691,6 @@ def get_nearest_zone(lat: float, lng: float) -> Optional[dict[str, Any]]:
         "crime_rate": row[2]
     }
 
-
 def get_nearest_lighting_grids(lat: float, lng: float, limit: int = 9) -> list[dict[str, Any]]:
     with _cursor() as conn:
         rows = conn.execute(
@@ -1810,9 +1709,7 @@ def get_nearest_lighting_grids(lat: float, lng: float, limit: int = 9) -> list[d
         for r in rows
     ]
 
-
 def get_nearest_lake(lat: float, lng: float, max_distance: float = 0.012) -> Optional[str]:
-    """Return the nearest known lake when the point is within roughly 1.2 km."""
     with _cursor() as conn:
         row = conn.execute(
             """
@@ -1829,12 +1726,10 @@ def get_nearest_lake(lat: float, lng: float, max_distance: float = 0.012) -> Opt
         return row[0]
     return None
 
-
 def get_lake_locations() -> dict[str, tuple[float, float]]:
     with _cursor() as conn:
         rows = conn.execute("SELECT lake_name, latitude, longitude FROM lakes").fetchall()
     return {row[0]: (row[1], row[2]) for row in rows}
-
 
 def get_lighting_readings(grid_id: str, days: int = 90) -> list[dict[str, Any]]:
     with _cursor() as conn:
@@ -1851,7 +1746,6 @@ def get_lighting_readings(grid_id: str, days: int = 90) -> list[dict[str, Any]]:
         ''', (grid_id, cutoff))
         
         return [dict(row) for row in cursor.fetchall()]
-
 
 def save_generated_report(owner_id: str, report: dict[str, Any]) -> None:
     with _cursor() as conn:
@@ -1871,7 +1765,6 @@ def save_generated_report(owner_id: str, report: dict[str, Any]) -> None:
                 report["generated_at"],
             ),
         )
-
 
 def list_generated_reports(owner_id: str, limit: int = 20, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
     with _cursor() as conn:
@@ -1901,7 +1794,6 @@ def list_generated_reports(owner_id: str, limit: int = 20, offset: int = 0) -> t
         for row in rows
     ], total
 
-
 def get_generated_report(owner_id: str, report_id: str) -> Optional[dict[str, Any]]:
     with _cursor() as conn:
         row = conn.execute(
@@ -1910,7 +1802,6 @@ def get_generated_report(owner_id: str, report_id: str) -> Optional[dict[str, An
         ).fetchone()
     return json.loads(row[0]) if row else None
 
-
 def delete_generated_report(owner_id: str, report_id: str) -> bool:
     with _cursor() as conn:
         cursor = conn.execute(
@@ -1918,7 +1809,6 @@ def delete_generated_report(owner_id: str, report_id: str) -> bool:
             (report_id, owner_id),
         )
     return cursor.rowcount > 0
-
 
 def save_lighting_grid(grid_id: str, lat: float, lng: float, land_use_class: str) -> None:
     with _cursor() as conn:
@@ -1929,7 +1819,6 @@ def save_lighting_grid(grid_id: str, lat: float, lng: float, land_use_class: str
             """,
             (grid_id, lat, lng, land_use_class)
         )
-
 
 def save_lighting_reading(grid_id: str, date: str, radiance: float, is_cloudy: bool, is_seeded: bool = False):
     with _cursor() as conn:

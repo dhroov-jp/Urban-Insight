@@ -1,5 +1,3 @@
-"""Persistent, location-based UrbanPulse community reports."""
-
 from datetime import datetime, timedelta, timezone
 import math
 from typing import Any, Literal, Optional
@@ -57,10 +55,8 @@ _MULTIPART_REPORT_FIELDS = frozenset({
     "photo",
 })
 
-
 class PublicRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
 
 class ReportCreate(PublicRequest):
     title: str = Field(min_length=3, max_length=120)
@@ -115,10 +111,8 @@ class ReportCreate(PublicRequest):
             raise ValueError("incident_at is outside the allowed date range")
         return parsed.astimezone(timezone.utc).isoformat()
 
-
 class VoteCreate(PublicRequest):
     vote: Literal["confirm", "disagree"]
-
 
 class StatusUpdate(PublicRequest):
     status: Status
@@ -128,7 +122,6 @@ class StatusUpdate(PublicRequest):
     @classmethod
     def clean_note(cls, value: Optional[str]) -> Optional[str]:
         return " ".join(value.split()) or None if value is not None else None
-
 
 class ReplyCreate(PublicRequest):
     message: str = Field(min_length=2, max_length=300)
@@ -141,7 +134,6 @@ class ReplyCreate(PublicRequest):
             raise ValueError("message must contain at least 2 non-whitespace characters")
         return cleaned
 
-
 def _safe_validation_error(exc: ValidationError) -> HTTPException:
     errors = [
         {"loc": list(err.get("loc", ())), "msg": err.get("msg", "Invalid input"), "type": err.get("type", "value_error")}
@@ -149,10 +141,8 @@ def _safe_validation_error(exc: ValidationError) -> HTTPException:
     ]
     return HTTPException(status_code=422, detail=errors)
 
-
 def _session_actor_id(session: dict[str, str]) -> str:
     return f"session:{session['session_id']}"
-
 
 @router.get("/reports")
 def reports(
@@ -209,7 +199,6 @@ def reports(
         "source": "COMMUNITY REPORTS",
         "fetched_at": datetime.now(timezone.utc).isoformat(),
     }
-
 
 @router.post("/reports", status_code=201)
 async def create_report(
@@ -346,14 +335,12 @@ async def create_report(
     public_report = db._public_community_report(created)
     return {"report": public_report, "report_id": public_report["id"]}
 
-
 @router.get("/reports/{report_id}")
 def get_report(report_id: UUID):
     report = db.get_community_report(str(report_id))
     if report is None:
         raise HTTPException(status_code=404, detail="Report not found.")
     return {"report": report}
-
 
 @router.get("/reports/{report_id}/photo")
 def get_report_photo(report_id: UUID):
@@ -376,7 +363,6 @@ def get_report_photo(report_id: UUID):
         },
     )
 
-
 @router.get("/reports/{report_id}/status-history")
 def get_report_status_history(report_id: UUID):
     if db.get_community_report(str(report_id)) is None:
@@ -387,7 +373,6 @@ def get_report_status_history(report_id: UUID):
             for event in db.community_report_status_history(str(report_id))
         ]
     }
-
 
 @router.post("/reports/{report_id}/support")
 def support_report(
@@ -412,14 +397,12 @@ def support_report(
     report = db.get_community_report(str(report_id))
     return {"status": "recorded", "support_count": report["support_count"]}
 
-
 @router.patch("/reports/{report_id}/status")
 def update_report_status(
     report_id: UUID,
     payload: StatusUpdate,
     request: Request,
 ):
-    # Fail closed: anonymous sessions never grant moderator privileges.
     principal = getattr(request.state, "moderator_principal", None)
     if not isinstance(principal, dict) or principal.get("role") not in {"moderator", "admin"}:
         raise HTTPException(
@@ -441,7 +424,6 @@ def update_report_status(
     if updated is None:
         raise HTTPException(status_code=404, detail="Report not found.")
     return {"report": updated}
-
 
 @router.post("/reports/{report_id}/vote")
 def vote(
@@ -473,7 +455,6 @@ def vote(
         "confirmations": report["confirmations"],
         "disagreements": report["disagreements"],
     }
-
 
 @router.post("/reports/{report_id}/replies", status_code=201)
 def reply(

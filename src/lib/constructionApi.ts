@@ -1,8 +1,3 @@
-// API client for the Construction Activity Monitoring module.
-// Talks to the FastAPI backend in /server — see server/README.md to run it.
-// The base URL is proxied through Vite (see vite.config.ts `server.proxy`)
-// so this hits `/api/...` in dev and prod alike; no API keys are ever
-// exposed client-side (Sentinel Hub credentials live only in server/.env).
 import { ApiRequestError, apiUrl, requestJson } from './apiClient';
 
 export interface DateRangeOptions {
@@ -55,7 +50,6 @@ export class ConstructionApiError extends Error {
   }
 }
 
-// aoi: GeoJSON Polygon geometry (from leaflet-draw), or a [minLon, minLat, maxLon, maxLat] bbox
 export async function checkConstructionActivity(
   aoi: GeoJSON.Polygon | [number, number, number, number],
   options: ConstructionCheckOptions = {},
@@ -83,8 +77,6 @@ export async function checkConstructionActivity(
   }
 }
 
-// Resolves a thumbnail path returned by the backend (e.g. "/static/thumbnails/xyz.png")
-// into an absolute URL against the API host.
 export function resolveThumbnailUrl(path?: string): string | undefined {
   if (!path) return undefined;
   if (path.startsWith('http')) return path;

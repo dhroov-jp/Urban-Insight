@@ -15,7 +15,6 @@ from server.app.routers import saved_locations, sessions
 from server.app.security import SESSION_HEADER, _requests
 from server.app.services.alert_evaluator import _evaluate_provider_metric
 
-
 class SavedLocationsAPITests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -264,7 +263,6 @@ class SavedLocationsAPITests(unittest.TestCase):
         self.assertFalse(db.acquire_scheduled_job_lease("test-job", "worker-b", lease_seconds=60))
         db.release_scheduled_job_lease("test-job", "worker-a")
         self.assertTrue(db.acquire_scheduled_job_lease("test-job", "worker-b", lease_seconds=60))
-
 
 if __name__ == "__main__":
     unittest.main()

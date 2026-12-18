@@ -1,5 +1,3 @@
-"""Backend-issued anonymous visit session endpoint."""
-
 from fastapi import APIRouter, Request, Response
 
 from .. import db
@@ -7,7 +5,6 @@ from ..config import settings
 from ..security import enforce_rate_limit
 
 router = APIRouter(prefix="/api", tags=["anonymous-sessions"])
-
 
 @router.post("/anonymous-session", status_code=201)
 def create_anonymous_session(request: Request, response: Response):

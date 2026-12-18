@@ -11,7 +11,6 @@ from server.app.config import settings
 from server.app.services import http_client
 from server.app.services import scheduler
 
-
 class DeploymentReadinessTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
@@ -75,7 +74,6 @@ class DeploymentReadinessTests(unittest.TestCase):
                 refresh.assert_not_awaited()
 
         asyncio.run(verify_lease())
-
 
 if __name__ == "__main__":
     unittest.main()

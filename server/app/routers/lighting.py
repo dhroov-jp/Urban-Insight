@@ -25,7 +25,6 @@ def check_lighting(
             message=f"Not evaluated — {nearest_lake} is water and has no street-lighting baseline.",
         )
 
-    # 1. Find nearest grid cells (3x3 window -> up to 9 nearest grids)
     grids = db.get_nearest_lighting_grids(lat, lng, limit=9)
     if not grids:
         return LightingCheckResponse(
@@ -35,7 +34,6 @@ def check_lighting(
             message="No lighting data available for this region."
         )
         
-    # Check if the closest one is natural
     closest = grids[0]
     if closest["land_use_class"] == "natural":
         return LightingCheckResponse(
@@ -48,8 +46,6 @@ def check_lighting(
     real_readings_by_date: dict[str, list[float]] = {}
     demo_readings_by_date: dict[str, list[float]] = {}
 
-    # Sample the closest grid cell first so local drops aren't diluted across a 3x3 region;
-    # fall back to neighboring cells only if the closest cell has no cloud-free readings.
     for g in grids:
         readings = db.get_lighting_readings(g["grid_id"], days=90)
         added = False

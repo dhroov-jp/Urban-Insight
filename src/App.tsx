@@ -2,14 +2,11 @@ import React, { Suspense, lazy, useCallback, useState, useMemo, useEffect, useRe
 import { MapContainer, TileLayer, Marker, Popup, ZoomControl, useMapEvents, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
-import Papa from 'papaparse';
 import { 
   Activity, 
   Wind, 
   Users, 
   ShieldAlert, 
-  Upload, 
-  Filter, 
   Layers, 
   ChevronRight,
   ChevronLeft,
@@ -23,10 +20,7 @@ import {
   Terminal,
   Maximize2,
   Settings,
-  AlertTriangle,
-  Download,
   Clock,
-  TrendingUp,
   HardHat,
   Droplet,
   Loader2,
@@ -50,22 +44,18 @@ import RegionalAreaLayer from './components/RegionalAreaLayer';
 import ConstructionChangeLayer from './components/ConstructionChangeLayer';
 import { MapSearchMarker } from './components/MapSearchMarker';
 import { checkConstructionActivity, ConstructionApiError, type ConstructionCheckResponse } from './lib/constructionApi';
-import { POPULATION_DENSITY_REFERENCE, fetchAQI, fetchTrafficFlowTomTom, fetchStaticLayers } from './lib/api';
+import { fetchAQI, fetchTrafficFlowTomTom, fetchStaticLayers } from './lib/api';
 
-// Reservoir tracking imports
 import {
   fetchReservoirCurrent,
   fetchReservoirHistory,
-  fetchOverflowEvents,
   triggerManualScrape,
   type ReservoirSummary,
-  type LakeReading,
   type HistoricalReading,
-  type OverflowEvent
 } from './lib/reservoirApi';
 import { checkLightingAdequacy, type LightingCheckResponse } from './lib/lightingApi';
 import { geocodeLocation, type GeocodingResult } from './lib/geocoding';
-import { formatDate, formatDateTime } from './lib/date';
+import { formatDateTime } from './lib/date';
 import { predictTravel, type TravelMode, type TravelPredictionResponse } from './lib/travelApi';
 import { isLatestSelectionRequest, selectionRequestKey } from './lib/selectionRequest';
 import { providerStatusLabel } from './lib/dataStatus';
@@ -92,9 +82,7 @@ const LightingResultsPanel = lazy(() => import('./components/LightingDeck').then
 const ReservoirControlPanel = lazy(() => import('./components/ReservoirDeck').then(module => ({ default: module.ReservoirControlPanel })));
 const ReservoirResultsPanel = lazy(() => import('./components/ReservoirDeck').then(module => ({ default: module.ReservoirResultsPanel })));
 
-// Fix Leaflet marker icon issue
-// @ts-ignore
-delete L.Icon.Default.prototype._getIconUrl;
+delete (L.Icon.Default.prototype as { _getIconUrl?: unknown })._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
   iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
@@ -234,12 +222,11 @@ export default function App() {
   const initialHistoryState = getAppHistoryState();
   const [view, setView] = useState<ViewState>(initialHistoryState.view);
   const [activeLayerId, setActiveLayerId] = useState<string>('traffic');
-  const [datasets, setDatasets] = useState<Record<string, DataPoint[]>>(INITIAL_DATA);
+  const [datasets] = useState<Record<string, DataPoint[]>>(INITIAL_DATA);
   const [regionalAreas, setRegionalAreas] = useState<RegionalArea[]>([]);
   const [regionalSelectionMode, setRegionalSelectionMode] = useState<'map' | 'draw' | null>(null);
   const [regionalSelectionError, setRegionalSelectionError] = useState<string | null>(null);
   const [clickedPoint, setClickedPoint] = useState<{ lat: number, lng: number, label: string, value: number } | null>(null);
-  const [threshold, setThreshold] = useState<number>(0);
   const [selectedPoint, setSelectedPoint] = useState<DataPoint | null>(null);
   const [isSearchFocused, setIsSearchFocused] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -248,17 +235,7 @@ export default function App() {
   const [isSearchLoading, setIsSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchedLocation, setSearchedLocation] = useState<GeocodingResult | null>(null);
-  const [isLive, setIsLive] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Record<string, string>>({});
-  const [criticalAlerts, setCriticalAlerts] = useState<Array<{ layer: string; location: string; value: number; unit: string }>>([]);
-  const [aiInsight, setAiInsight] = useState<string>('');
-  const [isLoadingInsight, setIsLoadingInsight] = useState(false);
-  const [showReportModal, setShowReportModal] = useState(false);
-  const [reportContent] = useState('');
-  const [uploadedRowCount, setUploadedRowCount] = useState<number>(0);
-  const [showUploadSuccess, setShowUploadSuccess] = useState(false);
 
-  // --- Construction Activity Monitoring module state ---
   const [activeModule, setActiveModule] = useState<ModuleState>(initialHistoryState.activeModule);
   const [constructionAOI, setConstructionAOI] = useState<GeoJSON.Polygon | null>(null);
   const [isCheckingConstruction, setIsCheckingConstruction] = useState(false);
@@ -269,19 +246,15 @@ export default function App() {
   const [baselineOffsetDays, setBaselineOffsetDays] = useState(180);
   const [maxCloudCover, setMaxCloudCover] = useState(20);
 
-  // --- Reservoir Tracking module state ---
   const [reservoirSummary, setReservoirSummary] = useState<ReservoirSummary | null>(null);
   const [selectedLakeName, setSelectedLakeName] = useState<string | null>(null);
   const [reservoirHistory, setReservoirHistory] = useState<HistoricalReading[]>([]);
-  const [reservoirOverflows, setReservoirOverflows] = useState<OverflowEvent[]>([]);
   const [reservoirHistoryDays, setReservoirHistoryDays] = useState<number>(90);
   const [isLoadingReservoirHistory, setIsLoadingReservoirHistory] = useState<boolean>(false);
   const [isScrapingReservoir, setIsScrapingReservoir] = useState<boolean>(false);
   const [scrapeReservoirError, setScrapeReservoirError] = useState<string | null>(null);
   const [scrapeReservoirSuccess, setScrapeReservoirSuccess] = useState<boolean>(false);
-  const [reservoirError, setReservoirError] = useState<string | null>(null);
 
-  // --- Reverse Geocoding Map Click state & refs ---
   const [isGeocoding, setIsGeocoding] = useState<boolean>(false);
   const geocodeCacheRef = useRef<Record<string, string>>({});
   const geocodeTimeoutRef = useRef<any>(null);
@@ -290,7 +263,6 @@ export default function App() {
   const constructionAbortControllerRef = useRef<AbortController | null>(null);
   const selectedLocationRequestKeyRef = useRef<string | null>(null);
 
-  // --- Live & static urban layers state ---
   const [trafficData, setTrafficData] = useState<any>(null);
   const [aqiData, setAqiData] = useState<any>(null);
   const [staticLayersData, setStaticLayersData] = useState<any>(null);
@@ -507,7 +479,6 @@ export default function App() {
       return;
     }
     selectedLocationRequestKeyRef.current = selectionRequestKey(lat, lng);
-    // 1. Find nearest point in active layer datasets
     const data = datasets[activeLayerId] || [];
     let nearest = data.length > 0 ? data[0] : null;
     let minDistance = Infinity;
@@ -525,7 +496,6 @@ export default function App() {
     const isNear = minDistance < 0.02;
 
     if (isNear && nearest) {
-      // Near an existing data point: use its label directly
       setSelectedPoint(nearest);
       setClickedPoint({
         lat,
@@ -544,7 +514,6 @@ export default function App() {
       return;
     }
 
-    // 2. Not near any data point: check cache
     const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
     if (geocodeCacheRef.current[cacheKey]) {
       setClickedPoint({
@@ -564,7 +533,6 @@ export default function App() {
       return;
     }
 
-    // 3. Not in cache: show raw coords first + load address debounced
     const rawLabel = `Sector ${lat.toFixed(3)}, ${lng.toFixed(3)}`;
     setSelectedPoint(null);
     setClickedPoint({
@@ -604,7 +572,6 @@ export default function App() {
 
         const resData = await response.json();
         
-        // Build address parts: suburb/neighbourhood/sublocality + city/town/county
         let shortLabel = '';
         if (resData.address) {
           const addr = resData.address;
@@ -765,7 +732,6 @@ export default function App() {
     };
   }, [searchQuery, searchedLocation]);
 
-  // Trigger parallel API/database queries when clickedPoint changes
   useEffect(() => {
     if (!clickedPoint) {
       setTrafficData(null);
@@ -790,7 +756,6 @@ export default function App() {
     const now = Date.now();
     const cached = urbanCacheRef.current[cacheKey];
 
-    // Caching for 60 seconds (60000ms)
     if (cached && now - cached.timestamp < 60000) {
       setTrafficData(cached.traffic);
       setAqiData(cached.aqi);
@@ -836,7 +801,6 @@ export default function App() {
       }
     };
 
-    // 1. Fetch live TomTom Traffic data
     const getTraffic = async () => {
       try {
         const res = await fetchTrafficFlowTomTom(lat, lng, controller.signal);
@@ -862,7 +826,6 @@ export default function App() {
       }
     };
 
-    // 2. Fetch live WAQI Air Quality data
     const getAqi = async () => {
       try {
         const res = await fetchAQI(lat, lng, controller.signal);
@@ -888,7 +851,6 @@ export default function App() {
       }
     };
 
-    // 3. Fetch static Population & Crime database records
     const getStatic = async () => {
       try {
         const res = await fetchStaticLayers(lat, lng, controller.signal);
@@ -970,7 +932,6 @@ export default function App() {
     };
   }, [activeModule, clickedPoint?.lat, clickedPoint?.lng]);
 
-  // Reactively sync clickedPoint.value to the active layer's metrics
   useEffect(() => {
     if (!clickedPoint) return;
 
@@ -993,8 +954,6 @@ export default function App() {
     });
   }, [activeLayerId, trafficData, aqiData, staticLayersData]);
 
-
-  // Register global test hook for end-to-end testing
   useEffect(() => {
     (window as any).triggerMapClick = handleMapClick;
     return () => {
@@ -1002,7 +961,6 @@ export default function App() {
     };
   }, [handleMapClick]);
 
-  // Clean up pending requests/timers on unmount
   useEffect(() => {
     return () => {
       if (geocodeTimeoutRef.current) {
@@ -1014,24 +972,15 @@ export default function App() {
     };
   }, []);
 
-
-
-
-  // Fetch reservoir data when reservoirs module is active
   useEffect(() => {
     if (activeModule !== 'reservoirs') return;
     
     const loadReservoirData = async () => {
-      setReservoirError(null);
       try {
         const sum = await fetchReservoirCurrent();
         setReservoirSummary(sum);
-        
-        const ovs = await fetchOverflowEvents();
-        setReservoirOverflows(ovs);
       } catch (err) {
         console.error("Error loading current reservoirs:", err);
-        setReservoirError(err instanceof Error ? err.message : "Live reservoir data unavailable.");
       }
     };
     
@@ -1040,7 +989,6 @@ export default function App() {
     return () => window.clearInterval(refreshTimer);
   }, [activeModule]);
 
-  // Fetch history when selected lake changes or history lookback days changes
   useEffect(() => {
     if (activeModule !== 'reservoirs') return;
     
@@ -1065,10 +1013,8 @@ export default function App() {
     setScrapeReservoirSuccess(false);
     try {
       const refreshResult = await triggerManualScrape();
-      // Reload summary
       const sum = await fetchReservoirCurrent();
       setReservoirSummary(sum);
-      setReservoirError(null);
       if (refreshResult.status === 'cached') {
         setScrapeReservoirError(refreshResult.message);
       } else {
@@ -1077,62 +1023,18 @@ export default function App() {
       }
     } catch (err: any) {
       setScrapeReservoirError(err.message || "Failed to trigger scrape.");
-      setReservoirError(err.message || "Failed to refresh live reservoir data.");
     } finally {
       setIsScrapingReservoir(false);
     }
   };
 
-
   const activeLayer = useMemo(() => 
     URBAN_LAYERS.find(l => l.id === activeLayerId) || URBAN_LAYERS[0]
   , [activeLayerId]);
 
-  // Check for critical alerts
-  useEffect(() => {
-    const data = datasets[activeLayerId] || [];
-    const alerts = data
-      .filter(p => p.value >= (activeLayer?.criticalThreshold || 80))
-      .slice(0, 3)
-      .map(p => ({
-        layer: activeLayer?.name || 'Unknown',
-        location: p.label || 'Unknown',
-        value: p.value,
-        unit: activeLayer?.unit || 'Units'
-      }));
-    setCriticalAlerts(alerts);
-  }, [datasets, activeLayerId, activeLayer]);
-
-  // Generate AI Insight when layer changes
-  useEffect(() => {
-    const generateInsight = async () => {
-      if (!activeLayer) return;
-      setIsLoadingInsight(true);
-      const data = datasets[activeLayerId] || [];
-      const topSpots = [...data]
-        .sort((a, b) => b.value - a.value)
-        .slice(0, 5)
-        .map(p => ({ label: p.label || 'Unknown', value: p.value }));
-      
-      // Use demo insight if no API key (for presentation)
-      const demoInsights: Record<string, string> = {
-        traffic: 'Traffic congestion peaks at Andheri Station and BKC during 8-10 AM. Implementing dedicated bus lanes on Andheri-BKC corridor could reduce congestion by 30% during peak hours.',
-        pollution: 'Critical air quality in industrial zones (Andheri, Kurla) driven by vehicle emissions and factory operations. Recommend implementing emission controls and expanding green buffers around these areas.',
-        population: 'High density clusters in Bandra, Dadar, and Sion indicate residential congestion. Strategic vertical development and improved transit infrastructure needed in these zones.',
-        crime: 'Crime hotspots concentrate in Mankhurd and Govandi areas. Enhanced surveillance and community policing in these sectors could reduce incident rates by 25%.'
-      };
-      
-      setAiInsight(demoInsights[activeLayerId] || 'Analyzing urban patterns...');
-      setIsLoadingInsight(false);
-    };
-    
-    generateInsight();
-  }, [activeLayerId, activeLayer, datasets]);
-
   const filteredData = useMemo(() => {
-    const data = datasets[activeLayerId] || [];
-    return data.filter(p => p.value >= threshold);
-  }, [datasets, activeLayerId, threshold]);
+    return datasets[activeLayerId] || [];
+  }, [datasets, activeLayerId]);
 
   const heatmapPoints = useMemo(() => {
     const maxVal = Math.max(...filteredData.map(p => p.value), 1);
@@ -1144,49 +1046,6 @@ export default function App() {
     : activeModule === 'construction'
       ? Boolean(clickedPoint || constructionResult)
       : Boolean(clickedPoint);
-
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    Papa.parse(file, {
-      header: true,
-      dynamicTyping: true,
-      complete: (results) => {
-        const parsedData = results.data
-          .filter((row: any) => row.latitude && row.longitude && row.value !== undefined)
-          .map((row: any) => ({
-            latitude: Number(row.latitude),
-            longitude: Number(row.longitude),
-            value: Number(row.value),
-            label: row.label || row.Area || 'Unknown Location',
-            timestamp: row.timestamp,
-            category: row.category
-          }));
-
-        if (parsedData.length > 0) {
-          setDatasets(prev => ({
-            ...prev,
-            [activeLayerId]: parsedData
-          }));
-          
-          // Show success message and switch to map view
-          setUploadedRowCount(parsedData.length);
-          setShowUploadSuccess(true);
-          
-          // Auto-switch to map view to show heatmap
-          setTimeout(() => {
-            navigateToView('map');
-            // Auto-hide success message after 4 seconds
-            setTimeout(() => setShowUploadSuccess(false), 4000);
-          }, 300);
-        }
-      }
-    });
-    
-    // Reset file input
-    event.target.value = '';
-  };
 
   const handleCheckConstruction = async () => {
     if (!constructionAOI) return;
@@ -1206,7 +1065,7 @@ export default function App() {
       if (constructionAbortControllerRef.current !== controller) return;
       setConstructionResult(result);
       if (result.status === 'no_scenes_found') {
-        setConstructionError(null); // shown inline in the results panel, not as a form error
+        setConstructionError(null);
       }
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -1224,16 +1083,8 @@ export default function App() {
     setConstructionError(null);
   };
 
-  const getIntensityColor = (value: number, max: number) => {
-    const ratio = value / max;
-    if (ratio > 0.75) return 'bg-red-600/90 border-red-400/50 text-white shadow-[0_0_40px_rgba(220,38,38,0.4)]';
-    if (ratio > 0.45) return 'bg-amber-500/90 border-amber-300/50 text-black shadow-[0_0_30px_rgba(245,158,11,0.2)]';
-    return 'bg-emerald-600/90 border-emerald-400/50 text-white shadow-[0_0_30px_rgba(16,185,129,0.3)]';
-  };
-
   const renderLanding = () => (
     <div className="flex flex-col w-full relative z-10">
-      {/* Hero Section */}
       <section className="min-h-screen flex flex-col items-center justify-center space-y-12 px-8 relative overflow-hidden">
         <motion.div 
           initial={{ y: -50, opacity: 0 }}
@@ -1318,7 +1169,6 @@ export default function App() {
           </motion.button>
         </div>
 
-        {/* Hero Bottom Metrics */}
         
 
         <motion.div 
@@ -1331,7 +1181,6 @@ export default function App() {
         </motion.div>
       </section>
 
-      {/* Platform Overview Section */}
       <section className="py-32 px-8 max-w-7xl mx-auto w-full grid grid-cols-1 lg:grid-cols-2 gap-24 items-center">
         <motion.div 
           initial={{ opacity: 0, x: -50 }}
@@ -1383,7 +1232,6 @@ export default function App() {
         </motion.div>
       </section>
 
-      {/* Features Section */}
       <section className="py-32 pb-40 px-8 max-w-7xl mx-auto w-full space-y-24">
         <div className="text-center space-y-4">
           <h2 className="text-6xl font-black italic uppercase tracking-tighter">Advanced <span className="text-emerald-400">Capabilities</span></h2>
@@ -1800,100 +1648,11 @@ export default function App() {
     );
   };
 
-  // Report Modal Component
-  const ReportModal = () => (
-    <AnimatePresence>
-      {showReportModal && (
-        <motion.div 
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80"
-          onClick={() => setShowReportModal(false)}
-        >
-          <motion.div 
-            initial={{ scale: 0.9, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.9, opacity: 0 }}
-            onClick={(e) => e.stopPropagation()}
-            className="glass rounded-3xl p-8 max-w-2xl w-full max-h-[80vh] overflow-auto border-white/10 space-y-6"
-          >
-            <div className="flex items-center justify-between">
-              <h2 className="text-2xl font-black uppercase italic tracking-tighter">Sample Executive Report</h2>
-              <button 
-                onClick={() => setShowReportModal(false)}
-                className="p-2 hover:bg-white/10 rounded-xl transition-all"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            
-            <div className="space-y-4 text-sm leading-relaxed text-white/80">
-              {reportContent.split('\n').map((line, i) => (
-                line.trim() && (
-                  <p key={i} className={cn(
-                    line.includes('EXECUTIVE') || line.includes('Generated') ? 'font-black text-white text-xs uppercase tracking-widest' : '',
-                    line.includes(':') && !line.includes('Generated') ? 'font-bold text-emerald-400' : ''
-                  )}>
-                    {line}
-                  </p>
-                )
-              ))}
-            </div>
-            
-            <button 
-              onClick={() => {
-                const element = document.createElement('a');
-                element.setAttribute('href', 'data:text/plain;charset=utf-8,' + encodeURIComponent(reportContent));
-                element.setAttribute('download', `urban_report_${formatDate(new Date())}.txt`);
-                element.style.display = 'none';
-                document.body.appendChild(element);
-                element.click();
-                document.body.removeChild(element);
-              }}
-              className="w-full glass-hover p-3 rounded-xl flex items-center justify-center space-x-2 border-white/5 hover:border-emerald-500/30 transition-all"
-            >
-              <Download className="w-4 h-4" />
-              <span className="text-xs font-black uppercase tracking-widest">Download Report</span>
-            </button>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-
   return (
     <div className={cn(
       "urban-app w-screen h-screen relative bg-[#050505] text-white font-sans selection:bg-emerald-500 selection:text-black",
       view === 'landing' || view === 'categories' ? "overflow-y-auto" : "overflow-hidden"
     )}>
-      {/* Upload Success Toast */}
-      <AnimatePresence>
-        {showUploadSuccess && (
-          <motion.div
-            initial={{ opacity: 0, y: -20, x: -50 }}
-            animate={{ opacity: 1, y: 0, x: 0 }}
-            exit={{ opacity: 0, y: -20, x: -50 }}
-            className="fixed top-24 left-8 z-50 glass rounded-2xl p-6 border-emerald-500/30 bg-emerald-500/5 space-y-3 max-w-sm"
-          >
-            <div className="flex items-center space-x-3">
-              <motion.div
-                animate={{ scale: [1, 1.2, 1] }}
-                transition={{ duration: 0.6 }}
-                className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center"
-              >
-                <Zap className="w-4 h-4 text-emerald-400" />
-              </motion.div>
-              <div>
-                <p className="text-sm font-black text-emerald-400 uppercase tracking-widest">Dataset Loaded</p>
-                <p className="text-xs text-white/60">{uploadedRowCount} data points imported</p>
-              </div>
-            </div>
-            <p className="text-xs text-white/50 leading-relaxed">Heatmap is now displaying your custom dataset on the map.</p>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      {/* Background Map (Visible in Map View or as Blur in others) */}
       <div className={cn(
         "fixed inset-0 top-0 left-0 w-screen h-screen z-0 map-viewport-container transition-all duration-1000",
         view === 'map' ? "opacity-100" : view === 'regional' ? "opacity-75" : "opacity-30 blur-md scale-110"
@@ -1942,14 +1701,12 @@ export default function App() {
           />
           <ConstructionChangeLayer changeGeoJSON={constructionResult?.change_geojson ?? null} />
           
-          {/* Reservoir Supply Lake Markers */}
           {activeModule === 'reservoirs' && reservoirSummary?.readings.map((lake) => {
-            const isSelected = selectedLakeName === lake.reservoirName;
             const isGreen = lake.percentage >= 90;
             const isAmber = lake.percentage >= 70 && lake.percentage < 90;
-            let colorHex = '#ef4444'; // Red
-            if (isGreen) colorHex = '#10b981'; // Green
-            else if (isAmber) colorHex = '#f59e0b'; // Amber
+            let colorHex = '#ef4444';
+            if (isGreen) colorHex = '#10b981';
+            else if (isAmber) colorHex = '#f59e0b';
 
             return (
               <Marker
@@ -2024,10 +1781,8 @@ export default function App() {
         </MapContainer>
       </div>
 
-      {/* Atmospheric Overlay */}
       <div className="fixed inset-0 z-[1] pointer-events-none bg-gradient-to-b from-black/60 via-transparent to-black/80" />
 
-      {/* Dynamic View Rendering */}
       <AnimatePresence mode="wait">
         {view === 'landing' && (
           <motion.div key="landing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, scale: 1.1 }} className="relative w-full">
@@ -2057,7 +1812,6 @@ export default function App() {
             exit={{ opacity: 0 }}
             className={cn('urban-map-view h-full relative z-10 pointer-events-none', isInspectorOpen && 'urban-has-inspector')}
           >
-            {/* Top Command Bar */}
             <header className="urban-command-bar absolute top-0 left-0 right-0 z-50 h-20 px-8 flex items-center justify-between pointer-events-none">
               <div className="urban-command-primary flex items-center space-x-12 pointer-events-auto">
                 <button onClick={() => navigateToView('landing')} className="flex items-center space-x-3 group">
@@ -2132,7 +1886,6 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Module Switcher: Urban Layers vs Construction Monitoring */}
                 <div className="glass rounded-2xl p-1 flex items-center gap-1 border-white/5 ui-module-tabs urban-module-tabs">
                   <button
                     onClick={() => navigateToView('map', 'urban')}
@@ -2236,7 +1989,6 @@ export default function App() {
                 <LightingControlPanel />
               ) : (
                 <>
-              {/* Layer Deck */}
               <div className="ui-panel urban-layer-panel flex flex-col space-y-6 border-white/5 overflow-y-auto max-h-[calc(100vh-8rem)] scrollbar-thin">
                 <div className="ui-panel-header">
                   <div className="flex items-center space-x-2">
@@ -2291,13 +2043,10 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Ingestion Deck removed */}
               </>
               )}
               </Suspense>
             </div>
-
-            {/* Right Analytics Deck */}
 
             <AnimatePresence>
               {isInspectorOpen && (
@@ -2318,7 +2067,6 @@ export default function App() {
                   citywidePercentage={reservoirSummary?.overallUsefulStoragePercent ?? null}
                   lastUpdated={reservoirSummary?.lastUpdated ?? null}
                   history={reservoirHistory}
-                  overflowEvents={reservoirOverflows}
                   historyDays={reservoirHistoryDays}
                   setHistoryDays={setReservoirHistoryDays}
                   isLoadingHistory={isLoadingReservoirHistory}
@@ -2388,7 +2136,6 @@ export default function App() {
                       )}
                       
                       <div className="space-y-4 max-h-[calc(100vh-22rem)] overflow-y-auto pr-2 custom-scrollbar">
-                        {/* Traffic Congestion Card */}
                         <div className={cn("ui-card ui-inspector-card space-y-2 bg-white/[0.02]", activeLayerId !== 'traffic' && "hidden")}>
                           <div className="flex items-center justify-between">
                             <div className="flex items-center space-x-2 text-[10px] font-black uppercase tracking-wider text-red-400">
@@ -2451,7 +2198,6 @@ export default function App() {
                           )}
                         </div>
 
-                        {/* Air Quality (AQI) Card */}
                         <div className={cn("ui-card ui-inspector-card space-y-2 bg-white/[0.02]", activeLayerId !== 'pollution' && "hidden")}>
                           <div className="flex items-center justify-between">
                             <div className="flex items-center space-x-2 text-[10px] font-black uppercase tracking-wider text-emerald-400">
@@ -2507,7 +2253,6 @@ export default function App() {
                           )}
                         </div>
 
-                        {/* Population Density Card */}
                         <div className={cn("ui-card ui-inspector-card space-y-1.5 bg-white/[0.02]", activeLayerId !== 'population' && "hidden")}>
                           <div className="flex items-center justify-between">
                             <div className="flex items-center space-x-2 text-[10px] font-black uppercase tracking-wider text-blue-400">
@@ -2533,7 +2278,6 @@ export default function App() {
                           )}
                         </div>
 
-                        {/* Crime Hotspots Card */}
                         <div className={cn("ui-card ui-inspector-card space-y-1.5 bg-white/[0.02]", activeLayerId !== 'crime' && "hidden")}>
                           <div className="flex items-center justify-between">
                             <div className="flex items-center space-x-2 text-[10px] font-black uppercase tracking-wider text-amber-400">
@@ -2559,7 +2303,6 @@ export default function App() {
                           )}
                         </div>
 
-                        {/* Location Metadata */}
                         <div className="grid grid-cols-2 gap-3 pt-2">
                           <div className="glass p-3 rounded-xl border-white/5 text-[9px] font-mono text-white/45 bg-white/[0.01]">
                             <p className="text-[8px] font-black uppercase tracking-widest mb-1 text-white/30">Latitude</p>
@@ -2590,8 +2333,6 @@ export default function App() {
               )}
             </AnimatePresence>
 
-
-            {/* Bottom Status Rail */}
             <footer className="urban-status-rail absolute bottom-0 left-0 right-0 z-50 h-12 px-8 flex items-center justify-between pointer-events-none">
               <div className="flex items-center space-x-6 pointer-events-auto">
                 <div className="flex items-center space-x-2">
@@ -2628,7 +2369,6 @@ export default function App() {
               </div>
             </footer>
 
-            {/* Floating Legend (Minimal) */}
             <div className="urban-map-legend absolute bottom-[7.5rem] left-1/2 -translate-x-1/2 z-40 glass rounded-full px-8 py-3 flex items-center space-x-8 border-white/5 pointer-events-auto">
               <div className="flex items-center space-x-3">
                 <div className="w-3 h-3 rounded-full bg-[#ef4444] shadow-[0_0_10px_rgba(239,68,68,0.5)]" />

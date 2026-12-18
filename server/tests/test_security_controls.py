@@ -22,7 +22,6 @@ from server.app.security import SESSION_HEADER, _requests, client_address, enfor
 from server.app.services import sentinelhub_client
 from support import INVALID_COORDINATES, INVALID_GEOJSON, VALID_POLYGON, valid_urbanpulse_report_payload
 
-
 def _request(path="/api/community/reports", session_id=None, client=("127.0.0.1", 5000), headers=()):
     request_headers = [(b"host", b"testserver"), *headers]
     if session_id:
@@ -42,7 +41,6 @@ def _request(path="/api/community/reports", session_id=None, client=("127.0.0.1"
     })
     request.state.request_id = "security-test"
     return request
-
 
 class InputValidationTests(unittest.TestCase):
     def test_invalid_coordinate_bounds_and_geojson_are_rejected(self):
@@ -90,7 +88,6 @@ class InputValidationTests(unittest.TestCase):
             response = client.get("/api/urban/traffic?lat=91&lng=72.8")
         self.assertEqual(response.status_code, 422)
 
-
 class RateLimitAndProxyTests(unittest.TestCase):
     def setUp(self):
         _requests.clear()
@@ -110,7 +107,6 @@ class RateLimitAndProxyTests(unittest.TestCase):
             self.assertEqual(client_address(request), "198.51.100.15")
         with patch.object(settings, "TRUSTED_PROXY_IPS", []):
             self.assertEqual(client_address(request), "203.0.113.8")
-
 
 class UrbanPulseProtectionTests(unittest.TestCase):
     def setUp(self):
@@ -204,7 +200,6 @@ class UrbanPulseProtectionTests(unittest.TestCase):
         self.assertNotIn("session_id", report)
         self.assertIsNone(report["photo_url"])
         self.assertEqual(report["status"], "SUBMITTED")
-
 
 class ConfigurationAndSafeErrorTests(unittest.TestCase):
     def test_production_cors_and_persistent_path_requirements(self):
@@ -322,7 +317,6 @@ class ConfigurationAndSafeErrorTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 422)
         self.assertNotIn("sensitive user supplied text", json.dumps(response.json()))
-
 
 class APIHeadersTests(unittest.IsolatedAsyncioTestCase):
     async def test_health_response_has_request_id_and_security_headers(self):

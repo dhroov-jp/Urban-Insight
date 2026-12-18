@@ -14,7 +14,6 @@ from ..security import enforce_rate_limit
 router = APIRouter(prefix="/api/reservoirs", tags=["reservoirs"])
 _last_manual_refresh_at = 0.0
 
-
 class ReservoirReadingResponse(BaseModel):
     reservoirName: str
     storageML: float
@@ -30,7 +29,6 @@ class ReservoirReadingResponse(BaseModel):
     longitude: float
     sourceUrl: str
 
-
 class ReservoirCurrentResponse(BaseModel):
     source: str
     sourceUrl: str
@@ -45,19 +43,16 @@ class ReservoirCurrentResponse(BaseModel):
     daysOfSupply: float
     readings: list[ReservoirReadingResponse]
 
-
 class HistoricalReadingResponse(BaseModel):
     date: str
     percent_stock: float
     content_ml: float
     rainfall_mm_24hr: float
 
-
 class OverflowEventResponse(BaseModel):
     lake_name: str
     year: int
     overflow_date: str
-
 
 @router.get("/current", response_model=ReservoirCurrentResponse)
 async def get_current_reservoirs() -> ReservoirCurrentResponse:
@@ -93,13 +88,11 @@ async def get_current_reservoirs() -> ReservoirCurrentResponse:
         readings=readings,
     )
 
-
 @router.get("/history", response_model=list[HistoricalReadingResponse])
 async def get_reservoir_history(
     lake: Optional[str] = Query(None, description="Lake name. Omit for citywide combined history."),
     days: int = Query(90, ge=1, le=365, description="Number of days of history.")
 ) -> list[HistoricalReadingResponse]:
-    # Start date limit
     start_date = (date.today() - timedelta(days=days)).isoformat()
     
     with db._cursor() as conn:
@@ -115,7 +108,6 @@ async def get_reservoir_history(
                 (lake, start_date)
             )
         else:
-            # Citywide combined history (weighted percent stock)
             cursor.execute(
                 """
                 SELECT 
@@ -143,7 +135,6 @@ async def get_reservoir_history(
         )
         for row in rows
     ]
-
 
 @router.get("/overflow-events", response_model=list[OverflowEventResponse])
 async def get_overflow_events(
@@ -179,7 +170,6 @@ async def get_overflow_events(
         )
         for row in rows
     ]
-
 
 @router.post("/scrape")
 async def trigger_manual_scrape(request: Request) -> dict:

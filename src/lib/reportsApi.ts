@@ -174,7 +174,6 @@ export async function downloadUrbanReportPdf(id: string, signal?: AbortSignal): 
       const payload = await response.json() as { detail?: string };
       if (payload.detail) message = payload.detail;
     } catch {
-      // Retain the safe status-based message for non-JSON error responses.
     }
     throw new Error(message);
   }

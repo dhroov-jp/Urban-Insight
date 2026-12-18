@@ -1,5 +1,3 @@
-"""Private report creation, history, retrieval, deletion, and PDF export."""
-
 import logging
 import re
 from typing import Any, Literal, Optional
@@ -25,7 +23,6 @@ ReportModule = Literal[
     "reservoirs",
     "urbanpulse",
 ]
-
 
 class ReportArea(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -61,7 +58,6 @@ class ReportArea(BaseModel):
         if geometry.geom_type != "Polygon" or not geometry.is_valid:
             raise ValueError("Report boundary must be one valid Polygon.")
         return self
-
 
 class ReportCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -104,17 +100,14 @@ class ReportCreate(BaseModel):
             raise ValueError("Duplicate geographic areas are not allowed.")
         return self
 
-
 def _owner_id(request: Request, response: Response) -> str:
     session = getattr(request.state, "anonymous_session", None)
     if not isinstance(session, dict):
         raise HTTPException(status_code=401, detail="An active anonymous session ID is required.")
     return f"session:{session['session_id']}"
 
-
 def _rate_limit(request: Request) -> None:
     enforce_rate_limit(request, "reports", settings.RATE_LIMIT_REPORTS_PER_HOUR, 3600)
-
 
 @router.post("/api/reports", status_code=201)
 async def create_report(payload: ReportCreate, request: Request, response: Response):
@@ -123,7 +116,6 @@ async def create_report(payload: ReportCreate, request: Request, response: Respo
     snapshot = await build_report_snapshot(payload.model_dump(), owner_id)
     db.save_generated_report(owner_id, snapshot)
     return {"report": snapshot}
-
 
 @router.get("/api/reports")
 def list_reports(
@@ -142,7 +134,6 @@ def list_reports(
         "next_offset": offset + len(reports) if offset + len(reports) < total else None,
     }
 
-
 @router.get("/api/reports/{report_id}")
 def get_report(report_id: UUID, request: Request, response: Response):
     owner_id = _owner_id(request, response)
@@ -151,14 +142,12 @@ def get_report(report_id: UUID, request: Request, response: Response):
         raise HTTPException(status_code=404, detail="Report not found.")
     return {"report": report}
 
-
 @router.delete("/api/reports/{report_id}")
 def remove_report(report_id: UUID, request: Request, response: Response):
     owner_id = _owner_id(request, response)
     if not db.delete_generated_report(owner_id, str(report_id)):
         raise HTTPException(status_code=404, detail="Report not found.")
     return {"status": "deleted"}
-
 
 @router.get("/api/reports/{report_id}/pdf")
 def download_report_pdf(report_id: UUID, request: Request, response: Response):

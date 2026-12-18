@@ -13,7 +13,6 @@ from ..services.http_client import get_http_client
 router = APIRouter(prefix="/urban", tags=["urban"])
 logger = logging.getLogger(__name__)
 
-
 def _data_provenance(source: str, is_mock: bool, observed_at: str | None = None) -> dict[str, Any]:
     return {
         "source": source,
@@ -23,7 +22,7 @@ def _data_provenance(source: str, is_mock: bool, observed_at: str | None = None)
     }
 
 def haversine(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
-    R = 6371.0  # Earth's radius in km
+    R = 6371.0
     dlat = math.radians(lat2 - lat1)
     dlon = math.radians(lon2 - lon1)
     a = math.sin(dlat / 2)**2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2)**2
@@ -39,18 +38,15 @@ async def get_traffic(
     enforce_rate_limit(request, "provider_lookup", settings.RATE_LIMIT_PROVIDER_PER_MINUTE, 60)
     return await fetch_traffic_observation(lat, lng)
 
-
 async def fetch_traffic_observation(lat: float, lng: float) -> dict[str, Any]:
     source = "TomTom Traffic Flow API"
     if not settings.TOMTOM_API_KEY:
         provenance = _data_provenance("Deterministic demo data", True)
         h = abs(hash(f"{lat:.4f},{lng:.4f}"))
-        mock_congestion = float(h % 85)  # Max 85% congestion
+        mock_congestion = float(h % 85)
         mock_speed = float(20 + (h % 50))
         mock_free_flow = float(80)
         
-        # Check if user clicked in open water (using raw coordinates mapping)
-        # Approximate bounds for Mumbai bay/sea areas
         if lng < 72.805 or (lat < 18.96 and lng < 72.825):
             return {
                 "status": "no_segment_found",
@@ -139,21 +135,19 @@ async def get_aqi(
     enforce_rate_limit(request, "provider_lookup", settings.RATE_LIMIT_PROVIDER_PER_MINUTE, 60)
     return await fetch_aqi_observation(lat, lng)
 
-
 async def fetch_aqi_observation(lat: float, lng: float) -> dict[str, Any]:
     source = "World Air Quality Index (WAQI)"
     if not settings.WAQI_API_KEY:
         provenance = _data_provenance("Deterministic demo data", True)
         h = abs(hash(f"{lat:.4f},{lng:.4f}"))
-        mock_aqi = int(45 + (h % 230))  # AQI between 45 and 275
+        mock_aqi = int(45 + (h % 230))
         station_names = ["Bandra East", "Dharavi Sector 3", "Colaba Coastal", "Kurla West", "Sion Circle", "Andheri West link"]
         mock_station = station_names[h % len(station_names)]
         
-        # Clicked in open sea: make station distance larger
         if lng < 72.805 or (lat < 18.96 and lng < 72.825):
-            mock_distance = round(float(12.5 + (h % 80) / 10.0), 1)  # 12.5 to 20.5 km
+            mock_distance = round(float(12.5 + (h % 80) / 10.0), 1)
         else:
-            mock_distance = round(float(0.5 + (h % 45) / 10.0), 1)   # 0.5 to 5.0 km
+            mock_distance = round(float(0.5 + (h % 45) / 10.0), 1)
             
         return {
             "status": "ok",
@@ -200,7 +194,6 @@ async def fetch_aqi_observation(lat: float, lng: float) -> dict[str, Any]:
             observation_time = aqi_data.get("time", {})
             observed_at = observation_time.get("iso") if isinstance(observation_time, dict) else None
             
-            # Calculate distance to station coordinates
             geo = city.get("geo", [])
             distance = 0.0
             if len(geo) >= 2:

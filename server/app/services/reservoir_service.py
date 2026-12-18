@@ -41,7 +41,6 @@ _refresh_lock = asyncio.Lock()
 _last_failed_refresh_at = 0.0
 _last_refresh_error: str | None = None
 
-
 def _safe_source_url(value: str) -> str:
     try:
         parts = urlsplit(value)
@@ -60,7 +59,6 @@ def _safe_source_url(value: str) -> str:
     ])
     return urlunsplit((parts.scheme, host, parts.path, query, ""))
 
-
 def classify_status(percentage: float) -> str:
     if percentage >= 90:
         return "Healthy"
@@ -70,12 +68,10 @@ def classify_status(percentage: float) -> str:
         return "Watch"
     return "Critical"
 
-
 def _report_timestamp(report_date: str) -> str:
     if "T" in report_date:
         return report_date
     return f"{report_date}T06:00:00+05:30"
-
 
 def _normalize_readings(readings: list[dict[str, Any]], last_updated: str) -> list[dict[str, Any]]:
     normalized = []
@@ -104,7 +100,6 @@ def _normalize_readings(readings: list[dict[str, Any]], last_updated: str) -> li
         })
     return normalized
 
-
 def _normalize_snapshot(payload: dict[str, Any], source_url: str) -> dict[str, Any]:
     report_date = payload.get("lastUpdated") or payload.get("date")
     if not report_date:
@@ -128,7 +123,6 @@ def _normalize_snapshot(payload: dict[str, Any], source_url: str) -> dict[str, A
         "readings": readings,
     }
 
-
 def _load_cache() -> dict[str, Any] | None:
     try:
         snapshot = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
@@ -136,7 +130,6 @@ def _load_cache() -> dict[str, Any] | None:
     except (FileNotFoundError, json.JSONDecodeError, OSError, UnicodeError) as error:
         logger.warning("Unable to read reservoir cache error_type=%s", type(error).__name__)
         return None
-
 
 def _is_valid_snapshot(snapshot: dict[str, Any] | None) -> bool:
     last_updated = snapshot.get("lastUpdated") if snapshot else None
@@ -158,7 +151,6 @@ def _is_valid_snapshot(snapshot: dict[str, Any] | None) -> bool:
         )
     )
 
-
 def _is_recent_snapshot(snapshot: dict[str, Any] | None) -> bool:
     if not _is_valid_snapshot(snapshot):
         return False
@@ -174,11 +166,9 @@ def _is_recent_snapshot(snapshot: dict[str, Any] | None) -> bool:
     age_seconds = (datetime.now(timezone.utc) - timestamp.astimezone(timezone.utc)).total_seconds()
     return 0 <= age_seconds < settings.RESERVOIR_REFRESH_INTERVAL_SECONDS
 
-
 def _save_cache(snapshot: dict[str, Any]) -> None:
     CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     CACHE_PATH.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
-
 
 def _persist_snapshot_history(snapshot: dict[str, Any]) -> None:
     source_url = str(snapshot.get("sourceUrl") or "").strip()
@@ -208,7 +198,6 @@ def _persist_snapshot_history(snapshot: dict[str, Any]) -> None:
     except Exception as error:
         logger.warning("Unable to persist reservoir history error_type=%s", type(error).__name__)
 
-
 def _with_status(snapshot: dict[str, Any], source_status: str, error: str | None = None) -> dict[str, Any]:
     result = dict(snapshot)
     result["readings"] = _normalize_readings(result.get("readings", []), result.get("lastUpdated", ""))
@@ -221,7 +210,6 @@ def _with_status(snapshot: dict[str, Any], source_status: str, error: str | None
     result["sourceUrl"] = _safe_source_url(result.get("sourceUrl") or settings.RESERVOIR_SCRAPER_URL)
     result["error"] = error
     return result
-
 
 async def get_latest_reservoir_snapshot() -> dict[str, Any]:
     global _last_failed_refresh_at, _last_refresh_error
@@ -284,7 +272,6 @@ async def get_latest_reservoir_snapshot() -> dict[str, Any]:
             if _is_valid_snapshot(cache):
                 return _with_status(cache, "cached", message)
             return _with_status({"readings": []}, "unavailable", message)
-
 
 async def refresh_reservoir_snapshot() -> dict[str, Any]:
     return await get_latest_reservoir_snapshot()

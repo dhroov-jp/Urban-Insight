@@ -6,11 +6,6 @@ interface ConstructionChangeLayerProps {
   changeGeoJSON: GeoJSON.FeatureCollection | null;
 }
 
-// Renders NDBI-change polygons returned by /api/construction/check.
-// Fill opacity scales with each polygon's area (properties.area_m2) relative
-// to the largest polygon in the response, as a proxy for change magnitude/
-// confidence — bigger contiguous patches of new built-up land read as more
-// visually significant than scattered small ones.
 export default function ConstructionChangeLayer({ changeGeoJSON }: ConstructionChangeLayerProps) {
   const map = useMap();
   const layerRef = useRef<L.GeoJSON | null>(null);
@@ -38,7 +33,7 @@ export default function ConstructionChangeLayer({ changeGeoJSON }: ConstructionC
           color: '#f97316',
           weight: 1.5,
           fillColor: '#f97316',
-          fillOpacity: 0.25 + intensity * 0.45, // 0.25 - 0.70 range
+          fillOpacity: 0.25 + intensity * 0.45,
         };
       },
       onEachFeature: (feature, l) => {

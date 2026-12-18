@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 
 from .config import settings
 
-
 class JsonLogFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
         return json.dumps({
@@ -13,7 +12,6 @@ class JsonLogFormatter(logging.Formatter):
             "logger": record.name,
             "message": record.getMessage(),
         }, ensure_ascii=True)
-
 
 def configure_logging() -> None:
     logger = logging.getLogger("urbaninsight")

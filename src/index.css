@@ -320,7 +320,6 @@ body {
   filter: saturate(1.2) brightness(0.8) contrast(1.1);
 }
 
-/* Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 4px;
 }
@@ -335,7 +334,6 @@ body {
   background: rgba(255, 255, 255, 0.2);
 }
 
-/* Leaflet Popup Styling */
 .urban-popup .leaflet-popup-content-wrapper {
   background: transparent !important;
   box-shadow: none !important;

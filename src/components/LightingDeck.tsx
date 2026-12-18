@@ -59,8 +59,6 @@ export function LightingControlPanel({}: LightingControlPanelProps) {
   );
 }
 
-// ---------- Right deck: Results & analytics ----------
-
 interface LightingResultsPanelProps {
   result: LightingCheckResponse | null;
   isLoading: boolean;
@@ -214,7 +212,6 @@ export function LightingResultsPanel({
 function Sparkline({ history }: { history: NonNullable<LightingCheckResponse['history']> }) {
   if (!history || history.length === 0) return null;
   
-  // history is sorted desc by date, so reverse it for the chart (left to right = oldest to newest)
   const data = [...history].reverse();
   
   const minVal = Math.min(...data.map(d => d.radiance));
@@ -241,7 +238,6 @@ function Sparkline({ history }: { history: NonNullable<LightingCheckResponse['hi
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {/* Draw points */}
         {data.map((d, i) => {
           const x = (i / (data.length - 1)) * width;
           const y = height - ((d.radiance - minVal) / range) * height;

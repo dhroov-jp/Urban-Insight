@@ -17,8 +17,6 @@ import { resolveThumbnailUrl } from '../lib/constructionApi';
 import { IconButton, Panel, PanelHeader } from './ui';
 import { formatDate } from '../lib/date';
 
-// ---------- Left deck: AOI drawing controls + run settings ----------
-
 interface ConstructionControlPanelProps {
   hasAOI: boolean;
   isChecking: boolean;
@@ -180,8 +178,6 @@ export function ConstructionControlPanel({
   );
 }
 
-// ---------- Right deck: results ----------
-
 interface ConstructionResultsPanelProps {
   result: ConstructionCheckResponse | null;
   isChecking: boolean;
@@ -271,7 +267,6 @@ export function ConstructionResultsPanel({
 
       {result && result.status === 'ok' && (
         <div className="space-y-6">
-          {/* Score */}
           <div>
             <p className="text-[10px] font-black text-white/40 uppercase tracking-widest mb-2">
               Activity Score
@@ -298,7 +293,6 @@ export function ConstructionResultsPanel({
             </div>
           </div>
 
-          {/* Acquisition dates — shown for transparency since these aren't live images */}
           <div className="pt-4 border-t border-white/10 grid grid-cols-2 gap-3">
             <div className="glass p-3 rounded-xl border-white/5">
               <p className="text-[8px] font-black text-white/30 uppercase tracking-widest mb-1">Before</p>
@@ -312,7 +306,6 @@ export function ConstructionResultsPanel({
             </div>
           </div>
 
-          {/* Thumbnails */}
           <div className="grid grid-cols-2 gap-3">
             <div>
               <p className="text-[8px] font-black text-white/30 uppercase tracking-widest mb-1.5">Before</p>
@@ -340,7 +333,6 @@ export function ConstructionResultsPanel({
             </div>
           </div>
 
-          {/* Stats */}
           {result.stats && (
             <div className="pt-4 border-t border-white/10 space-y-2">
               <div className="flex items-center justify-between">

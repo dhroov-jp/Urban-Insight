@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  AlertTriangle,
   BarChart3,
   Check,
   ChevronLeft,
@@ -27,7 +26,6 @@ import {
   createUnavailableRegionalMetric,
   MAX_REGIONAL_AREAS,
   REGIONAL_METRICS,
-  removeRegionalArea,
   type RegionalArea,
   type RegionalMetricId,
   type RegionalMetricValue,

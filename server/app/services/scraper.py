@@ -26,9 +26,7 @@ FALLBACK_LAKE_IDS = {
     "tulsi": "Tulsi",
 }
 
-
 async def scrape_lake_readings_fallback(source_url: str) -> dict:
-    """Read the current BMC-attributed mirror's embedded daily report data."""
     headers = {"User-Agent": "UrbanInsight/1.0"}
     async with get_http_client(timeout=30.0, follow_redirects=True) as client:
         page = (await client.get(source_url, headers=headers, timeout=30.0, follow_redirects=True)).text
@@ -82,10 +80,6 @@ async def scrape_lake_readings_fallback(source_url: str) -> dict:
     }
 
 async def scrape_lake_readings(source_url: str) -> dict:
-    """
-    Modular scraper that fetches reservoir data from a source URL and parses it.
-    Tolerates missing days (logs and handles gracefully).
-    """
     logger.info("Fetching lake stock data from configured provider")
     try:
         headers = {
@@ -116,7 +110,6 @@ async def scrape_lake_readings(source_url: str) -> dict:
         if "Could not open iView" in soup.get_text(" ", strip=True):
             raise ValueError("BMC report page returned an incompatible SAP iView")
         
-        # Look for table rows
         rows = soup.find_all('tr')
         if not rows:
             raise ValueError("No table rows found in the HTML source.")
@@ -124,7 +117,6 @@ async def scrape_lake_readings(source_url: str) -> dict:
         readings = []
         citywide_percent = None
         
-        # Standardize values extraction
         for row in rows:
             cells = [cell.get_text(strip=True) for cell in row.find_all(['td', 'th'])]
             if not cells:
@@ -139,18 +131,13 @@ async def scrape_lake_readings(source_url: str) -> dict:
                     break
                     
             if matched_lake:
-                # Extract all numbers from the cells in this row
                 numeric_cells = []
                 for cell in cells:
                     clean_cell = cell.replace(',', '').strip()
-                    # Match integers or floats
                     match = re.search(r'^[-+]?\d*\.?\d+$', clean_cell)
                     if match:
                         numeric_cells.append(float(clean_cell))
                 
-                # We expect columns: Live Content (ML), % Stock, 24 hr Rainfall
-                # Some tables might have full capacity first: [capacity, content, percent, rain]
-                # Some might have just: [content, percent, rain]
                 if len(numeric_cells) >= 3:
                     if len(numeric_cells) >= 4:
                         content_ml = numeric_cells[1]
@@ -168,7 +155,6 @@ async def scrape_lake_readings(source_url: str) -> dict:
                         'rainfall_mm_24hr': rainfall
                     })
             
-            # Extract combined citywide total percent if available
             if 'total' in row_text_lower or 'combined' in row_text_lower or 'all lakes' in row_text_lower:
                 numeric_cells = []
                 for cell in cells:
@@ -176,7 +162,6 @@ async def scrape_lake_readings(source_url: str) -> dict:
                     match = re.search(r'^[-+]?\d*\.?\d+$', clean_cell)
                     if match:
                         numeric_cells.append(float(clean_cell))
-                # Percentage is usually between 0 and 100
                 for num in numeric_cells:
                     if 0.0 <= num <= 100.0 and (citywide_percent is None or num > citywide_percent):
                         citywide_percent = num
@@ -184,7 +169,6 @@ async def scrape_lake_readings(source_url: str) -> dict:
         if len(readings) < 7:
             raise ValueError(f"Incomplete data: only parsed {len(readings)} of 7 lakes.")
             
-        # Try to find a date in the HTML text
         text_content = soup.get_text()
         report_date = None
         date_match = re.search(r'\b(20\d{2}-\d{2}-\d{2})\b', text_content)
@@ -199,7 +183,6 @@ async def scrape_lake_readings(source_url: str) -> dict:
         if not report_date:
             raise ValueError("BMC report did not include a recognizable report date")
 
-        # If combined percent is still None, calculate weighted average from the 7 lakes
         if citywide_percent is None:
             lake_capacities = {
                 'Upper Vaitarna': 227047.0,

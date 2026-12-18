@@ -1,5 +1,3 @@
-"""Backend evaluation for saved-location traffic, AQI, and UrbanPulse alerts."""
-
 from __future__ import annotations
 
 import asyncio
@@ -20,7 +18,6 @@ PROVIDER_CACHE_MAX_AGE = timedelta(minutes=10)
 AQI_OBSERVATION_MAX_AGE = timedelta(hours=2)
 _provider_semaphore = asyncio.Semaphore(5)
 
-
 def _parse_timestamp(value: Optional[str]) -> Optional[datetime]:
     if not value:
         return None
@@ -32,11 +29,9 @@ def _parse_timestamp(value: Optional[str]) -> Optional[datetime]:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
 
-
 def _is_fresh(value: Optional[str], max_age: timedelta, now: datetime) -> bool:
     parsed = _parse_timestamp(value)
     return bool(parsed and parsed <= now + timedelta(minutes=5) and now - parsed <= max_age)
-
 
 async def _provider_observation(
     metric: str,
@@ -47,7 +42,6 @@ async def _provider_observation(
         if metric == "traffic":
             return await fetch_traffic_observation(latitude, longitude)
         return await fetch_aqi_observation(latitude, longitude)
-
 
 def _evaluate_provider_metric(
     target: dict[str, Any],
@@ -97,7 +91,6 @@ def _evaluate_provider_metric(
         data_status=data_status,
         cooldown_seconds=cooldown,
     )
-
 
 async def evaluate_saved_locations(
     owner_id: Optional[str] = None,
@@ -180,7 +173,6 @@ async def evaluate_saved_locations(
         "alerts_created": generated,
         "provider_failures": failures,
     }
-
 
 async def run_scheduled_alert_evaluation() -> None:
     token = str(uuid4())

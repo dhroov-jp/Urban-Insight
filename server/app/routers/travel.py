@@ -1,5 +1,3 @@
-"""Quota-bounded, traffic-aware travel routing and prediction endpoints."""
-
 from __future__ import annotations
 
 import hashlib
@@ -36,7 +34,6 @@ logger = logging.getLogger(__name__)
 
 TravelMode = Literal["car", "taxi", "walking", "bicycle", "transit", "train"]
 
-
 class RouteRequest(BaseModel):
     origin: str = Field(min_length=1, max_length=300)
     destination: str = Field(min_length=1, max_length=300)
@@ -50,7 +47,6 @@ class RouteRequest(BaseModel):
         if not normalized:
             raise ValueError("Location must not be blank")
         return normalized
-
 
 class PredictionRequest(BaseModel):
     origin: str = Field(min_length=1, max_length=300)
@@ -77,7 +73,6 @@ class PredictionRequest(BaseModel):
             raise ValueError("Travel date range cannot exceed 31 days")
         return value
 
-
 def _provider_mode(mode: TravelMode) -> str:
     return "TRANSIT" if mode in ("transit", "train") else {
         "car": "DRIVE",
@@ -85,7 +80,6 @@ def _provider_mode(mode: TravelMode) -> str:
         "walking": "WALK",
         "bicycle": "BICYCLE",
     }[mode]
-
 
 def _seconds(value: str | None) -> int:
     match = re.fullmatch(r"(\d+(?:\.\d+)?)s", value or "")
@@ -95,7 +89,6 @@ def _seconds(value: str | None) -> int:
     if seconds <= 0:
         raise ValueError("Google Routes returned a non-positive duration")
     return seconds
-
 
 def _traffic_classification(delay_seconds: int) -> str:
     delay_minutes = delay_seconds / 60
@@ -107,11 +100,8 @@ def _traffic_classification(delay_seconds: int) -> str:
         return "HIGH"
     return "SEVERE"
 
-
 def _normalised_mode(mode: TravelMode) -> str:
-    # Taxi ETA is the same road-routing request as car; fare/availability is separate.
     return "car" if mode == "taxi" else mode
-
 
 def _cache_key(request: RouteRequest) -> str:
     departure = request.departure_time
@@ -124,13 +114,11 @@ def _cache_key(request: RouteRequest) -> str:
         departure.astimezone(_IST).isoformat(),
     ))
 
-
 def _equivalent_car_cache_key(request: RouteRequest) -> str | None:
     if request.travel_mode not in ("car", "taxi"):
         return None
     equivalent_mode: TravelMode = "taxi" if request.travel_mode == "car" else "car"
     return _cache_key(request.model_copy(update={"travel_mode": equivalent_mode}))
-
 
 def _cached_route(request: RouteRequest) -> tuple[float, dict[str, Any]] | None:
     cached = _CACHE.get(_cache_key(request))
@@ -142,10 +130,8 @@ def _cached_route(request: RouteRequest) -> tuple[float, dict[str, Any]] | None:
         return cached
     return None
 
-
 def _in_flight_key(request: RouteRequest) -> str:
     return _cache_key(request.model_copy(update={"travel_mode": "car"})) if request.travel_mode == "taxi" else _cache_key(request)
-
 
 def _quota_error() -> HTTPException:
     return HTTPException(
@@ -156,7 +142,6 @@ def _quota_error() -> HTTPException:
         },
     )
 
-
 def _provider_unavailable(message: str = "Unable to calculate current traffic conditions.") -> HTTPException:
     return HTTPException(
         status_code=502,
@@ -166,9 +151,7 @@ def _provider_unavailable(message: str = "Unable to calculate current traffic co
         },
     )
 
-
 def _demo_route(request: RouteRequest) -> dict[str, Any]:
-    """Deterministic UI data that is never used while TRAVEL_DATA_MODE=live."""
     seed = int(hashlib.sha256(_cache_key(request).encode()).hexdigest()[:8], 16)
     static_seconds = 1800 + seed % 3600
     delay_seconds = seed % 1800
@@ -189,7 +172,6 @@ def _demo_route(request: RouteRequest) -> dict[str, Any]:
         "updatedAt": now.isoformat(),
     }
 
-
 def _tomtom_mode(mode: TravelMode) -> str:
     return {
         "car": "car",
@@ -199,7 +181,6 @@ def _tomtom_mode(mode: TravelMode) -> str:
         "walking": "pedestrian",
         "bicycle": "bicycle",
     }[mode]
-
 
 async def _geocode_tomtom(client: httpx.AsyncClient, query: str) -> tuple[float, float]:
     normalized = query.strip().lower()
@@ -226,7 +207,6 @@ async def _geocode_tomtom(client: httpx.AsyncClient, query: str) -> tuple[float,
                 return coords
 
     raise HTTPException(status_code=422, detail=f"Could not find location '{query.strip()}'. Try a more specific place name.")
-
 
 async def _request_tomtom_route(request: RouteRequest) -> dict[str, Any]:
     departure = request.departure_time
@@ -307,7 +287,6 @@ async def _request_tomtom_route(request: RouteRequest) -> dict[str, Any]:
         "provider": "TomTom Routing",
         "updatedAt": now.isoformat(),
     }
-
 
 async def _request_route(request: RouteRequest) -> dict[str, Any]:
     global _QUOTA_EXHAUSTED_UNTIL, _GOOGLE_PERMISSION_DENIED_UNTIL
@@ -421,7 +400,6 @@ async def _request_route(request: RouteRequest) -> dict[str, Any]:
         "updatedAt": now.isoformat(),
     }
 
-
 async def calculate_route(request: RouteRequest) -> dict[str, Any]:
     key = _cache_key(request)
     cached = _cached_route(request)
@@ -450,7 +428,6 @@ async def calculate_route(request: RouteRequest) -> dict[str, Any]:
     finally:
         _IN_FLIGHT.pop(in_flight_key, None)
 
-
 def _route_request_for(request: PredictionRequest, day: date, hour: int, minute: int = 0) -> RouteRequest:
     return RouteRequest(
         origin=request.origin,
@@ -458,7 +435,6 @@ def _route_request_for(request: PredictionRequest, day: date, hour: int, minute:
         travel_mode=request.travel_mode,
         departure_time=datetime.combine(day, datetime_time(hour=hour, minute=minute), tzinfo=_IST),
     )
-
 
 async def _evaluate(
     requests: list[RouteRequest],
@@ -479,12 +455,10 @@ async def _evaluate(
         logger.info("Travel prediction request count=%s budget=%s", count, budget)
     return results, count
 
-
 @router.post("/route")
 async def route(payload: RouteRequest, request: Request) -> dict[str, Any]:
     enforce_rate_limit(request, "travel", settings.RATE_LIMIT_TRAVEL_PER_MINUTE, 60)
     return await calculate_route(payload)
-
 
 @router.post("/predict")
 async def predict(payload: PredictionRequest, request: Request) -> dict[str, Any]:
